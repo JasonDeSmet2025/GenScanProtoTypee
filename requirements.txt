@@ -1,0 +1,29 @@
+# GenScan (GSW) + AI-extractor
+# Aanbevolen: Python 3.13 (zie README.md)
+# Installeren:  python -m pip install -r requirements.txt
+
+# --- Backend: Wordpress, database, bestanden en afbeeldingen ---
+beautifulsoup4>=4.13.3
+bs4>=0.0.2
+codetiming>=1.4.0
+colorama>=0.4.6
+emoji>=2.14.0
+openpyxl>=3.1.5
+pandas>=2.2.3
+pdf2image>=1.17.0
+pycryptodome>=3.21.0
+pypdf2>=3.0.1
+pypdfium2>=4.30.1
+python-dotenv>=1.0.1
+readchar>=4.2.1
+requests>=2.32.3
+sqlalchemy>=2.0.36
+
+# --- Gedeeld door backend en AI-extractor ---
+numpy>=2.2.1
+opencv-python==4.10.0.84
+
+# --- AI-extractor: RapidOCR + PDF lezen (het model draait in Ollama) ---
+pymupdf>=1.28.2
+rapidocr>=3.10.0
+onnxruntime>=1.31.0

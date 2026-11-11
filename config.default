@@ -1,0 +1,118 @@
+# This config file keeps track of some modifiable parameters.
+# The commented lines represent default settings.
+# Copy the default rem'd line, change and unrem it.
+# Some, if defined here, will override the command line arguments.
+# Do not use quotes or single quotes around values
+[WORDPRESS]
+# REQUIRED! Set the wordpress site URL, credentials are set in environment variables
+site = your_site_URL_here
+
+# Maximum wordpress disk usage allowed in MB, used to prevent site overload
+;max_disk_used = 50000
+
+# Maximum wordpress database usage allowed in MB, used to prevent site overload
+;max_db_used = 400
+
+# Maximum number of documents available per division, used to prevent site overload
+;max_uploads = 20
+
+# Familiekunde afdeling/regio als bron van opladen
+;division = Genscan
+
+[PROCESS]
+# Run one time (true) or loop continuously (false)
+# true or false, 0 or 1
+;run_once = true
+
+# Sleep timer between looped runs in seconds
+;sleep = 600
+
+# Maximum uploads per division in one cycle
+;max_per_cycle = 50
+
+# Run upload, download or both (default) per cycle
+;run_action = both
+
+[FOLDERS]
+# REQUIRED! Set working folder, overrides command line -w parameter
+working_folder = add_full_local_path_here
+
+# set log level, overrides command line -l parameter
+;loglevel = INFO
+
+# rename folders in root working folder, these are used by the whole process
+;debug_folder = debug
+;logs_folder = logs
+;uploads_folder = uploads
+;failed_folder = failed
+;divisions_folder = divisions
+
+# rename folders used during file processing, these are created in 
+#   the same folder where the first document to process is found
+;processed_folder = processed
+;renamed_folder = renamed
+;review_folder = review
+
+[FILES]
+# Overwrite duplicate files
+# If false, the filename of a duplicate file will be appended with _<number>
+# If true, existing file will be overwritten
+#  can be 1|0, true|false, yes|no, on|off
+;file_overwrite = false
+
+# Final file name modifications
+# Replace spaces in file name with other character(s)
+# Default leaves space as is
+;replace_space = <your character(s)>
+
+[IMAGES]
+# Watermark the images
+#  can be 1|0, true|false, yes|no, on|off
+;watermark = true
+
+# Adjust text to show in watermark, default is [WORDPRESS][division]
+#   limited to 19 characters
+;watermark_text = Genscan
+
+# Minimum dimensions (h x w), in pixels, an image must be to get processed.
+# Anything not within these dimensions is moved to the corrupt folder.
+;minimum_size = 300
+
+# Save images to pdf 
+#  can be 1|0, true|false, yes|no, on|off
+;save_to_pdf = false
+
+# Keep original image after saving as PDF
+#  can be 1|0, true|false, yes|no, on|off
+# Only effective if save_to_pdf = True
+;keep_original = false
+
+[AI]
+# De AI-extractor leest naam, datums en plaatsen uit het document (RapidOCR +
+# een vision-model via Ollama). Ollama moet draaien en het model moet opgehaald
+# zijn: ollama pull qwen2.5vl:7b
+# Leeg laten of uitgecommentarieerd laten = standaardwaarde van ai_extractor.
+
+# Ollama-model, bijvoorbeeld qwen2.5vl:3b (sneller, minder nauwkeurig)
+# of qwen2.5vl:32b (nauwkeuriger, veel zwaarder)
+;model = qwen2.5vl:7b
+
+# Adres van Ollama
+;ollama_url = http://localhost:11434/api/chat
+
+# Contextgrootte en maximale antwoordlengte van het model
+;num_ctx = 8192
+;num_predict = 800
+
+# Langste zijde (in pixels) van de afbeelding die naar het model gaat.
+# Kleiner = sneller (bijvoorbeeld 768)
+;max_image_side = 1280
+
+# Welke pagina van de PDF wordt geanalyseerd (0 = eerste pagina)
+;page_index = 0
+
+# Bewaar per document het volledige AI-resultaat als JSON in de map
+# [AI][results_folder] (in de werkmap): kandidaten, bewijs, onzekerheden,
+# gegokte velden
+;save_results = true
+;results_folder = ai_results
