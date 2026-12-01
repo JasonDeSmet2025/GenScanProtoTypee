@@ -8,12 +8,13 @@ testen. De mappen (pdfs/, pdf_done/, ...) komen in de map waar je dit
 script start.
 
 Per PDF:
-  1. analyseer_pagina() haalt naam, datums en plaatsen op
-  2. de JSON komt in resultaten/
-  3. de PDF wordt hernoemd naar
-     achternaam_voornaam_geboortedatum_overlijdensdatum.pdf
-     en verplaatst naar pdf_done/ (of pdf_controle/ als het model
-     moest gokken of gegevens ontbreken, of pdf_fout/ bij een fout)
+  1. analyseer_document() leest ALLE pagina's en haalt per overledene
+     naam, datums en plaatsen op
+  2. per overledene: de JSON komt in resultaten/ en de PDF wordt
+     hernoemd naar achternaam_voornaam_geboortedatum_overlijdensdatum.pdf
+     en verplaatst (of, bij meerdere overledenen, gekopieerd) naar
+     pdf_done/ (of pdf_controle/ als het model moest gokken of gegevens
+     ontbreken, of pdf_fout/ bij een fout)
 
 Gebruik:
     python standalone_hernoemen.py              # blijft draaien en wacht op nieuwe PDF's
@@ -28,9 +29,7 @@ import time
 import traceback
 from pathlib import Path
 
-import pymupdf
-
-from ai_extractor import PDF_CONTROLE_DIR, analyseer_pagina
+from ai_extractor import PDF_CONTROLE_DIR, analyseer_document
 from ai_extractor.config import setup_logging
 
 # ============================================================
@@ -42,9 +41,6 @@ KLAAR_DIR = Path("pdf_done")
 CONTROLE_DIR = PDF_CONTROLE_DIR          # pdf_controle/
 FOUT_DIR = Path("pdf_fout")
 RESULTATEN_DIR = Path("resultaten")
-
-# Welke pagina van de PDF is het doodsprentje (0 = eerste pagina).
-PAGINA_INDEX = 0
 
 # Hoe vaak (in seconden) er naar nieuwe PDF's gekeken wordt.
 CONTROLE_INTERVAL = 5
@@ -111,32 +107,51 @@ def maak_mappen():
 # ============================================================
 
 def verwerk_pdf(pdf_pad):
-    """Verwerk één PDF en verplaats die naar de juiste map."""
+    """Verwerk één PDF (alle pagina's) per overledene enkopieer/verplaats die."""
     print(f"\n>> {pdf_pad.name}")
 
     try:
-        with pymupdf.open(pdf_pad) as document:
-            if document.page_count == 0:
-                raise RuntimeError("De PDF heeft geen pagina's.")
-
-            index = min(PAGINA_INDEX, document.page_count - 1)
-            resultaat = analyseer_pagina(document[index])
+        # Alle pagina's worden gelezen; 'overledenen' bevat één entry per persoon.
+        resultaat = analyseer_document(str(pdf_pad))
+        personen = resultaat.get("overledenen") or [resultaat]
+        print(f"   {len(personen)} overledene(n) gevonden")
 
         # Het document is nu gesloten, dus verplaatsen kan op Windows.
-        naam = maak_bestandsnaam(resultaat)
-        doelmap = CONTROLE_DIR if resultaat.get("controle_nodig") else KLAAR_DIR
+        for nr, persoon in enumerate(personen, start=1):
+            naam = maak_bestandsnaam(persoon)
+            controle = bool(persoon.get("controle_nodig")) or bool(
+                resultaat.get("onzekerheden")
+            )
+            doelmap = CONTROLE_DIR if controle else KLAAR_DIR
 
-        doelpad = uniek_pad(doelmap, naam, ".pdf")
-        json_pad = RESULTATEN_DIR / f"{doelpad.stem}.json"
+            doelpad = uniek_pad(doelmap, naam, ".pdf")
+            json_pad = RESULTATEN_DIR / f"{doelpad.stem}.json"
 
-        json_pad.write_text(
-            json.dumps(resultaat, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        shutil.move(str(pdf_pad), str(doelpad))
+            # Persoonsgegevens + documentcontext (kandidaten, document-onzekerheden)
+            per_persoon = dict(persoon)
+            per_persoon["kandidaten"] = resultaat.get("kandidaten", [])
+            if resultaat.get("onzekerheden"):
+                per_persoon.setdefault("onzekerheden", []).extend(
+                    resultaat["onzekerheden"]
+                )
 
-        status = "CONTROLE NODIG" if doelmap == CONTROLE_DIR else "OK"
-        print(f"   {status}: {doelpad}")
+            json_pad.write_text(
+                json.dumps(per_persoon, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+            if len(personen) == 1 or nr == len(personen):
+                # Laatste (of enige) persoon: verplaats het origineel zelf
+                shutil.move(str(pdf_pad), str(doelpad))
+            else:
+                # Meerdere personen: elk krijgt een eigen kopie
+                shutil.copy2(str(pdf_pad), str(doelpad))
+
+            status = "CONTROLE NODIG" if controle else "OK"
+            print(f"   Overledene {nr} - {status}: {doelpad}")
+
+            for melding in persoon.get("onzekerheden", []):
+                print(f"   - {melding}")
 
         if resultaat.get("onzekerheden"):
             for melding in resultaat["onzekerheden"]:

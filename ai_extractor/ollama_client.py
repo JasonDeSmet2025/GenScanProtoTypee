@@ -57,7 +57,12 @@ def vraag_ollama(
     timeout=600,
     pogingen=3,
 ):
-    """Vraag Ollama om een JSON-object met diagnostische logging."""
+    """
+    Vraag Ollama om een JSON-object met diagnostische logging.
+
+    'afbeelding_base64' mag één base64-afbeelding zijn of een lijst
+    van base64-afbeeldingen (bv. één per pagina van het document).
+    """
 
     bericht = {
         "role": "user",
@@ -65,7 +70,10 @@ def vraag_ollama(
     }
 
     if afbeelding_base64:
-        bericht["images"] = [afbeelding_base64]
+        if isinstance(afbeelding_base64, (str, bytes)):
+            bericht["images"] = [afbeelding_base64]
+        else:
+            bericht["images"] = list(afbeelding_base64)
 
     laatste_fout = None
 

@@ -203,7 +203,7 @@ ai_extractor/             AI-extractor uit genscan2
   ollama_client.py        communicatie met Ollama
   normalisatie.py         opschonen en valideren
   herstel.py              naam splitsen, tweede ronde, gokronde
-  pipeline.py             analyseer_pagina()
+  pipeline.py             analyseer_document() (alle pagina's, alle overledenen)
 gs_*.py                   rest van de backend (Wordpress, database, bestanden, afbeeldingen, Excel)
 test_pdf.py               één PDF testen
 standalone_hernoemen.py   losse modus: map bewaken en hernoemen

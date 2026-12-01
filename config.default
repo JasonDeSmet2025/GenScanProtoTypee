@@ -108,8 +108,9 @@ working_folder = add_full_local_path_here
 # Kleiner = sneller (bijvoorbeeld 768)
 ;max_image_side = 1280
 
-# Welke pagina van de PDF wordt geanalyseerd (0 = eerste pagina)
-;page_index = 0
+# Maximum aantal pagina-afbeeldingen dat naar het model gaat (de OCR-tekst
+# van ALLE pagina's wordt altijd gelezen). Meer = trager maar vollediger.
+;max_images = 4
 
 # Bewaar per document het volledige AI-resultaat als JSON in de map
 # [AI][results_folder] (in de werkmap): kandidaten, bewijs, onzekerheden,

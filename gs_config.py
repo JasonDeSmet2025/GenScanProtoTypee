@@ -85,7 +85,7 @@ def read_config(file="config"):
     APP_CONFIG["ai_num_ctx"] = 0
     APP_CONFIG["ai_num_predict"] = 0
     APP_CONFIG["ai_max_image_side"] = 0
-    APP_CONFIG["ai_page_index"] = 0
+    APP_CONFIG["ai_max_images"] = 0
     APP_CONFIG["ai_save_results"] = True
     APP_CONFIG["ai_results_folder"] = os.path.join(
         APP_CONFIG["working_folder"], "ai_results"
@@ -208,8 +208,8 @@ def read_config(file="config"):
             APP_CONFIG["ai_max_image_side"] = _config.getint(
                 "AI", "max_image_side", fallback=0
             )
-            APP_CONFIG["ai_page_index"] = max(
-                0, _config.getint("AI", "page_index", fallback=0)
+            APP_CONFIG["ai_max_images"] = max(
+                0, _config.getint("AI", "max_images", fallback=0)
             )
             APP_CONFIG["ai_save_results"] = _config.getboolean(
                 "AI", "save_results", fallback=True

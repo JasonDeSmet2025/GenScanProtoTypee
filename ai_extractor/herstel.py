@@ -7,9 +7,21 @@ from .config import PERSOONSVELDEN, TUSSENVOEGSELS
 from .normalisatie import (
     herstel_tekst_encoding,
     is_lege_waarde,
-    normaliseer_resultaat,
+    normaliseer_persoon_resultaat,
     voeg_onzekerheid_toe,
 )
+
+
+def _persoon_naam(resultaat):
+    """Hintsnaam van deze persoon voor de herstel- en gokprompts."""
+    naam = resultaat.get("gekozen_overledene")
+    if isinstance(naam, str) and naam.strip():
+        return naam.strip()
+    delen = [
+        resultaat.get("voornaam"),
+        resultaat.get("achternaam"),
+    ]
+    return " ".join(d for d in delen if isinstance(d, str) and d.strip()) or None
 from .ollama_client import vraag_ollama
 from .prompts import maak_gokprompt, maak_herstelprompt
 
@@ -183,12 +195,15 @@ def herstel_ontbrekende_gegevens(
     if not ontbrekend:
         return resultaat
 
+    persoon_naam = _persoon_naam(resultaat)
+
     logger.info(
-        "Tweede AI-analyse voor ontbrekende velden: %s",
+        "Tweede AI-analyse voor %s, ontbrekende velden: %s",
+        persoon_naam or "de overledene",
         ", ".join(ontbrekend),
     )
 
-    prompt = maak_herstelprompt(resultaat, ocr_tekst)
+    prompt = maak_herstelprompt(resultaat, ocr_tekst, persoon_naam)
 
     try:
         herstel = vraag_ollama(
@@ -196,7 +211,7 @@ def herstel_ontbrekende_gegevens(
             afbeelding_base64=afbeelding_base64,
         )
 
-        herstel = normaliseer_resultaat(herstel)
+        herstel = normaliseer_persoon_resultaat(herstel)
 
         # De eerste analyse blijft behouden voor alle velden die
         # al een waarde hadden. De tweede analyse vult alleen aan.
@@ -211,16 +226,10 @@ def herstel_ontbrekende_gegevens(
                 "gekozen_overledene"
             )
 
-        if not resultaat.get("kandidaten"):
-            resultaat["kandidaten"] = herstel.get("kandidaten", [])
-
         if is_lege_waarde(resultaat.get("bewijs_overlijden")):
             bewijs = herstel.get("bewijs_overlijden")
             if not is_lege_waarde(bewijs):
                 resultaat["bewijs_overlijden"] = bewijs
-
-        if resultaat.get("overleden") is None:
-            resultaat["overleden"] = herstel.get("overleden")
 
         for onzekerheid in herstel.get("onzekerheden", []):
             voeg_onzekerheid_toe(resultaat, onzekerheid)
@@ -265,17 +274,22 @@ def gok_ontbrekende_gegevens(
     if not ontbrekend:
         return resultaat
 
+    persoon_naam = _persoon_naam(resultaat)
+
     logger.info(
-        "Gokronde voor ontbrekende velden: %s",
+        "Gokronde voor %s, ontbrekende velden: %s",
+        persoon_naam or "de overledene",
         ", ".join(ontbrekend),
     )
 
     try:
         gok = vraag_ollama(
-            prompt=maak_gokprompt(resultaat, ocr_tekst, ontbrekend),
+            prompt=maak_gokprompt(
+                resultaat, ocr_tekst, ontbrekend, persoon_naam
+            ),
             afbeelding_base64=afbeelding_base64,
         )
-        gok = normaliseer_resultaat(gok)
+        gok = normaliseer_persoon_resultaat(gok)
     except Exception:
         logger.exception("Gokronde is mislukt.")
         resultaat["controle_nodig"] = True

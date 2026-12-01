@@ -458,6 +458,7 @@ def upload_wp_post(session=None, site_url=None, obituary=None, max_retries=3):
             "afdeling": obituary.division_id,
             "afdeling_fv_alternatief": obituary.division_slug,
             "verwerkingsstatus": "Nieuw",
+            "nazicht": bool(obituary.review),
             "originele_bestandsnaam": obituary.new_file_name,
             "originele_folder": obituary.folder_name.replace("\\", "/"),
             "prioriteit": obituary.wp_priority,

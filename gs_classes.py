@@ -73,6 +73,7 @@ class Obituary:
     gender: str = None  # M, V, X, None
     face: bool = False
     note: str = ""
+    review: bool = False  # True => site asks manual check (acf 'nazicht')
 
     # Other info
     date: str = field(

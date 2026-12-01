@@ -8,9 +8,7 @@ Het resultaat komt in test_output\resultaat.json.
 
 import sys
 
-import pymupdf
-
-from ai_extractor import analyseer_pagina, sla_resultaten_op
+from ai_extractor import analyseer_document, sla_resultaten_op
 from ai_extractor.config import setup_logging
 
 
@@ -21,16 +19,26 @@ def main():
         print("Gebruik: python test_pdf.py <pad naar pdf>")
         sys.exit(1)
 
-    with pymupdf.open(sys.argv[1]) as document:
-        resultaat = analyseer_pagina(document[0])
-
+    # Alle pagina's worden gelezen; het resultaat bevat één entry per
+    # overledene in 'overledenen'.
+    resultaat = analyseer_document(sys.argv[1])
     pad = sla_resultaten_op(resultaat)
 
-    for veld in (
-        "voornaam", "achternaam", "geboortedatum", "overlijdensdatum",
-        "geboorteplaats", "overlijdensplaats", "controle_nodig",
-    ):
-        print(f"{veld:18}: {resultaat.get(veld)}")
+    personen = resultaat.get("overledenen") or [resultaat]
+    print(f"\nAantal overledenen gevonden: {len(personen)}")
+
+    for nr, persoon in enumerate(personen, start=1):
+        print(f"\n--- Overledene {nr} ---")
+        for veld in (
+            "voornaam", "achternaam", "geboortedatum", "overlijdensdatum",
+            "geboorteplaats", "overlijdensplaats", "controle_nodig",
+        ):
+            print(f"{veld:18}: {persoon.get(veld)}")
+
+    if resultaat.get("onzekerheden"):
+        print("\nOnzekerheden (document):")
+        for onzekerheid in resultaat["onzekerheden"]:
+            print(f"  - {onzekerheid}")
 
     print(f"\nVolledig resultaat: {pad}")
 

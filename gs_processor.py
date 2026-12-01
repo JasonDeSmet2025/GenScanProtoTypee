@@ -9,7 +9,14 @@ import string
 from codetiming import Timer, TimerError
 
 import gs_config
-from gs_ai_tools import AIExtractionError, ai_is_ready, extract_info_with_ai
+from gs_ai_tools import (
+    AIExtractionError,
+    ai_is_ready,
+    ai_result_for_person,
+    apply_ai_result,
+    extract_info_with_ai,
+    save_ai_result,
+)
 from gs_classes import Obituary, ObituaryPost
 from gs_db_tools import (
     decrement_site_counter,
@@ -25,6 +32,7 @@ from gs_db_tools import (
     update_division_in_db,
 )
 from gs_file_tools import (
+    copy_file,
     count_files_in_folders,
     create_base_folders,
     create_simple_folder,
@@ -866,8 +874,9 @@ def process_uploads(web_session, db_session):
             # Update Obituary object with information that could be embedded in the filename
             find_info_in_filepath(obituary, db_session)
 
-            # Extract names, dates and places with the local AI extractor
-            # (replaces the former Tesseract OCR + regex extraction)
+            # Extract names, dates and places with the local AI extractor.
+            # The extractor reads ALL pages of the document and returns one
+            # entry per deceased person; each person becomes its own post.
             print("   AI-analyse bezig...", flush=True)
             try:
                 ai_result = extract_info_with_ai(obituary)
@@ -880,73 +889,145 @@ def process_uploads(web_session, db_session):
                 obituary.processing_time = t_upload.stop()
                 continue
 
-            if ai_result.get("controle_nodig"):
-                unsure = ", ".join(ai_result.get("gegokt_velden") or [])
-                print(
-                    "\033[33m   AI twijfelt, extra nakijken: "
-                    f"{unsure or 'ontbrekende gegevens'}\033[0m",
-                    flush=True,
-                )
-
             # Continue using embedded text if it is available
             if embedded_text:
                 logger.debug("Using embedded text to continue")
                 obituary.content = clean_up_text(embedded_text)
                 obituary.ocr_text = join_data(obituary.content)
 
-            # Check if picture with face is included
-            has_face(obituary, ocr_image)
+            # One post per deceased person. The first person reuses the
+            # Obituary built above (info from the filename keeps priority);
+            # every extra person gets a fresh Obituary with its own id,
+            # its own web image and a copy of the original document.
+            persons = ai_result.get("overledenen") or [ai_result]
+            if len(persons) > 1:
+                print(
+                    f"   {len(persons)} overledenen gevonden -> aparte posts",
+                    flush=True,
+                )
 
-            # Extract extra notes
-            get_note_info(obituary)
+            site_saturated = False
+            first_person_posted = False
+            posted_count = 0
+            processing_time = 0
 
-            # Extract gender based on first name
-            set_obituary_gender_by_name(obituary, db_session)
-
-            # Set division ID
-            set_division_id(obituary, db_session)
-
-            # Set obituary priority
-            set_obituary_priority_by_slug(obituary, db_session)
-
-            # Upload to website
-            upload_status = process_upload(obituary, web_session)
-
-            # Processing time
-            obituary.processing_time = t_upload.stop()
-
-            # Check status
-            match upload_status:
-                case -1:
-                    logger.info("Upload failed. Cleaning up.")
-                    # Delete local image file, but keep original document
-                    delete_file(obituary.wp_web_image_path)
-                case 0:
-                    logger.info("Site saturated. Bailing.")
-                    logger.info("End")
-                    break
-                case 1:
-                    # Move processed document
-                    logger.info("Data posted to site.")
-                    processed_file_path = os.path.normpath(
-                        os.path.join(
-                            obituary.folder_name,
-                            gs_config.APP_CONFIG["processed_folder"],
-                            f"{obituary.obituary_id}.{file_extension}",
-                        )
+            for person_index, persoon in enumerate(persons):
+                if person_index == 0:
+                    current = obituary
+                else:
+                    current = Obituary(file_path=file_to_process)
+                    current.content = obituary.content
+                    current.ocr_text = obituary.ocr_text
+                    # Extra person: own copy of the watermarked web image
+                    current.wp_web_image_path = save_web_image(
+                        image_path=gs_config.APP_CONFIG["uploads_folder"],
+                        file_name=f"{current.obituary_id}.webp",
+                        web_image=web_image,
+                        text=watermark.name,
                     )
-                    # copy_file(file_to_process, processed_file_path)
-                    logger.info("Moving original file.")
-                    move_file(file_to_process, processed_file_path, overwrite=True)
-                    delete_file(obituary.wp_web_image_path)
+                    print(
+                        f"   Extra overledene: {persoon.get('gekozen_overledene')}",
+                        flush=True,
+                    )
 
-                    # Save information
-                    division_web_count += 1
-                    session_count += 1
-                    increment_site_counter(obituary, db_session)
-                    update_db_documents(obituary, db_session)
-                    print_info_results(obituary)
-                    log_info_results(obituary)
+                person_result = ai_result_for_person(ai_result, persoon)
+                apply_ai_result(current, person_result)
+                save_ai_result(current, person_result)
+
+                # The site sends posts with 'nazicht' to the review folder;
+                # only set when the AI doubted this specific person.
+                current.review = bool(persoon.get("controle_nodig"))
+                if current.review:
+                    unsure = ", ".join(persoon.get("gegokt_velden") or [])
+                    print(
+                        "\033[33m   AI twijfelt, extra nakijken: "
+                        f"{unsure or 'ontbrekende gegevens'}\033[0m",
+                        flush=True,
+                    )
+
+                # Check if picture with face is included
+                has_face(current, ocr_image)
+
+                # Extract extra notes
+                get_note_info(current)
+
+                # Extract gender based on first name
+                set_obituary_gender_by_name(current, db_session)
+
+                # Set division ID
+                set_division_id(current, db_session)
+
+                # Set obituary priority
+                set_obituary_priority_by_slug(current, db_session)
+
+                # Upload to website
+                upload_status = process_upload(current, web_session)
+
+                # Processing time (stop once, shared by all persons)
+                if person_index == 0:
+                    processing_time = t_upload.stop()
+                current.processing_time = processing_time
+
+                # Check status
+                match upload_status:
+                    case -1:
+                        logger.info("Upload failed. Cleaning up.")
+                        # Delete local image file, but keep original document
+                        delete_file(current.wp_web_image_path)
+                    case 0:
+                        logger.info("Site saturated. Bailing.")
+                        logger.info("End")
+                        site_saturated = True
+                    case 1:
+                        logger.info("Data posted to site.")
+                        posted_count += 1
+                        if person_index > 0:
+                            # Extra person: archive a copy of the original
+                            # document under this person's own id.
+                            processed_file_path = os.path.normpath(
+                                os.path.join(
+                                    current.folder_name,
+                                    gs_config.APP_CONFIG["processed_folder"],
+                                    f"{current.obituary_id}.{file_extension}",
+                                )
+                            )
+                            copy_file(file_to_process, processed_file_path)
+                        delete_file(current.wp_web_image_path)
+
+                        # Save information
+                        division_web_count += 1
+                        session_count += 1
+                        increment_site_counter(current, db_session)
+                        update_db_documents(current, db_session)
+                        print_info_results(current)
+                        log_info_results(current)
+
+                        if person_index == 0:
+                            first_person_posted = True
+
+                if site_saturated:
+                    break
+
+            # The original document is archived only after every person has
+            # been handled: the per-person copies above still need it.
+            if site_saturated and posted_count == 0:
+                # Nothing was uploaded; keep the original for the next cycle.
+                pass
+            elif posted_count > 0:
+                if not first_person_posted and len(persons) > 1:
+                    logger.warning(
+                        "Eerste overledene niet geupload; origineel wordt toch "
+                        "gearchiveerd om dubbele posts te vermijden."
+                    )
+                logger.info("Moving original file.")
+                processed_file_path = os.path.normpath(
+                    os.path.join(
+                        obituary.folder_name,
+                        gs_config.APP_CONFIG["processed_folder"],
+                        f"{obituary.obituary_id}.{file_extension}",
+                    )
+                )
+                move_file(file_to_process, processed_file_path, overwrite=True)
 
     log_timer_info_csv(t_upload)
     Timer.timers.clear()

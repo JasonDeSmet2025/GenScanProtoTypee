@@ -14,6 +14,7 @@ Instellingen kunnen overschreven worden met omgevingsvariabelen:
     OLLAMA_NUM_CTX            contextgrootte          (standaard 8192)
     OLLAMA_NUM_PREDICT        maximale antwoordlengte (standaard 800)
     GS_MAX_AFBEELDING_ZIJDE   langste zijde (px) van de afbeelding voor het model
+    GS_MAX_AI_BEELDEN         max. aantal pagina-afbeeldingen per AI-vraag (standaard 4)
 
 In de GSW-backend zet je die via de [AI]-sectie in het bestand 'config'.
 """
@@ -44,6 +45,11 @@ NUM_PREDICT = _env_int("OLLAMA_NUM_PREDICT", 800)
 
 # Langste zijde (in pixels) van de afbeelding die naar het model gaat.
 MAX_AFBEELDING_ZIJDE = _env_int("GS_MAX_AFBEELDING_ZIJDE", 1280)
+
+# Maximaal aantal pagina-afbeeldingen dat in één AI-vraag gaat.
+# OCR-tekst wordt wél van alle pagina's meegestuurd; alleen de
+# afbeeldingen worden bij zeer lange documenten afgekapt.
+MAX_AI_BEELDEN = _env_int("GS_MAX_AI_BEELDEN", 4)
 
 OUTPUT_DIR = Path("test_output")
 LOG_DIR = Path("logs")
@@ -94,6 +100,19 @@ PERSOONSVELDEN = [
     "overlijdensdatum",
     "geboorteplaats",
     "overlijdensplaats",
+]
+
+# Velden van één persoon in de "overledenen"-lijst.
+PER_PERSOON_VELDEN = [
+    "gekozen_overledene",
+    "voornaam",
+    "achternaam",
+    "geboortedatum",
+    "overlijdensdatum",
+    "geboorteplaats",
+    "overlijdensplaats",
+    "bewijs_overlijden",
+    "onzekerheden",
 ]
 
 TUSSENVOEGSELS = {

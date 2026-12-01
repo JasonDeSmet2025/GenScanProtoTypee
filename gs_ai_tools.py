@@ -55,6 +55,7 @@ def _apply_ai_settings():
         "ai_num_ctx": "OLLAMA_NUM_CTX",
         "ai_num_predict": "OLLAMA_NUM_PREDICT",
         "ai_max_image_side": "GS_MAX_AFBEELDING_ZIJDE",
+        "ai_max_images": "GS_MAX_AI_BEELDEN",
     }
     for key, env_name in mapping.items():
         value = gs_config.APP_CONFIG.get(key)
@@ -95,16 +96,16 @@ def _attach_logger():
 
 
 def _load_extractor():
-    """Laad analyseer_pagina() uit ai_extractor (eenmalig)."""
+    """Laad analyseer_document() uit ai_extractor (eenmalig)."""
     global _EXTRACTOR  # pylint: disable=global-statement
 
     if _EXTRACTOR is None:
         _apply_ai_settings()
         _attach_logger()
         # pylint: disable-next=import-outside-toplevel
-        from ai_extractor import analyseer_pagina
+        from ai_extractor import analyseer_document
 
-        _EXTRACTOR = analyseer_pagina
+        _EXTRACTOR = analyseer_document
 
     return _EXTRACTOR
 
@@ -228,9 +229,12 @@ def apply_ai_result(obituary, result):
 
     # De OCR-tekst: 'content' wordt getoond op de website, 'ocr_text' (woorden
     # met underscores) wordt gebruikt voor o.a. de notities (oud-strijder, ...).
-    ocr_text = result.get("rapidocr_tekst") or ""
-    obituary.content = _readable_text(ocr_text)
-    obituary.ocr_text = join_data(ocr_text)
+    # Alleen invullen als er nog geen tekst staat: de processor zet eerst de
+    # ingebedde tekst van een doorzoekbare pdf, en die blijft voorrang houden.
+    if not obituary.content:
+        ocr_text = result.get("rapidocr_tekst") or ""
+        obituary.content = _readable_text(ocr_text)
+        obituary.ocr_text = join_data(ocr_text)
 
 
 def save_ai_result(obituary, result):
@@ -265,20 +269,28 @@ def save_ai_result(obituary, result):
 
 def extract_info_with_ai(obituary):
     """
-    Haal naam, geboorte- en overlijdensgegevens uit het document met de
-    AI-extractor en zet die op het Obituary-object.
+    Analyseer het volledige document (alle pagina's) met de AI-extractor.
+
+    De persoonsgegevens worden hier NIET meer toegepast: het document kan
+    over meerdere overledenen gaan. Het resultaat bevat daarom een lijst
+    'overledenen'; de processor maakt per persoon een eigen Obituary aan
+    en roept daarvoor apply_ai_result() en save_ai_result() op.
+
+    Enkel de document-gegevens (OCR-tekst voor content/ocr_text) worden
+    meteen op het meegegeven Obituary-object gezet; de extra personen
+    kopiëren die daarna over.
 
     Parameters:
       obituary (Obituary object): het te verwerken document (PDF of JPG)
 
     Return:
-      result (dict): het ruwe AI-resultaat (o.a. 'controle_nodig', 'gegokt_velden')
+      result (dict): het AI-resultaat met 'overledenen' (lijst van dicts,
+        elk met o.a. 'controle_nodig' en 'gegokt_velden')
 
     Raises:
       AIExtractionError: bij een technische fout (Ollama uit, onleesbaar bestand)
     """
-    analyse_page = _load_extractor()
-    page_index = gs_config.APP_CONFIG.get("ai_page_index", 0)
+    analyse_document = _load_extractor()
 
     try:
         import pymupdf  # pylint: disable=import-outside-toplevel
@@ -288,11 +300,12 @@ def extract_info_with_ai(obituary):
             if document.page_count == 0:
                 raise AIExtractionError("Het document heeft geen pagina's.")
 
-            index = min(page_index, document.page_count - 1)
             logger.debug(
-                "%15s: page %s of %s", "AI analysis", index + 1, document.page_count
+                "%15s: %s pagina('s)", "AI analysis", document.page_count
             )
-            result = analyse_page(document[index])
+
+        # analyseer_document opent het bestand zelf (ook JPG = 1 pagina)
+        result = analyse_document(obituary.file_path)
 
     except AIExtractionError:
         raise
@@ -302,19 +315,37 @@ def extract_info_with_ai(obituary):
         )
         raise AIExtractionError(str(err)) from err
 
-    apply_ai_result(obituary, result)
-    save_ai_result(obituary, result)
+    # Zet de persoonslijst op een consistente vorm (oud eenpersoonsresultaat
+    # wordt omgezet naar één persoon in de lijst).
+    persons = result.get("overledenen")
+    if not isinstance(persons, list) or not persons:
+        persons = [result]
+        result["overledenen"] = persons
+
+    # Document-tekst onmiddellijk zetten: de processor laat de extra
+    # personen deze waarde overnemen.
+    ocr_text = result.get("rapidocr_tekst") or ""
+    obituary.content = _readable_text(ocr_text)
+    obituary.ocr_text = join_data(ocr_text)
 
     logger.info(
-        "AI result: %s, %s | born %s (%s) | died %s (%s) | check=%s guessed=%s",
-        obituary.last_name,
-        obituary.first_name,
-        result.get("geboortedatum"),
-        obituary.birth_place,
-        result.get("overlijdensdatum"),
-        obituary.death_place,
-        result.get("controle_nodig"),
-        result.get("gegokt_velden"),
+        "AI result: %s overledene(n) gevonden in %s",
+        len(persons),
+        obituary.file_name,
     )
 
+    return result
+
+
+def ai_result_for_person(document_result, person):
+    """
+    Maak van één persoon uit een documentresultaat een apart resultaat-dict
+    met dezelfde velden als het oude eenpersoonsresultaat, zodat
+    apply_ai_result() en save_ai_result() onveranderd werken.
+    """
+    result = dict(person)
+    result["kandidaten"] = document_result.get("kandidaten", [])
+    result["overleden"] = document_result.get("overleden")
+    result["rapidocr_tekst"] = document_result.get("rapidocr_tekst", "")
+    result["rapidocr_regels"] = document_result.get("rapidocr_regels", [])
     return result

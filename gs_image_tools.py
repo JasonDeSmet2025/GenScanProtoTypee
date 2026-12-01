@@ -183,7 +183,6 @@ def create_images_with_pdf2im(pdf_file_path, dpi=200):
       List of images in PIL format
     """
 
-    # inspired by ChatGPT
 
     poppler_path = os.path.join(os.getcwd(), "poppler", "Library", "bin")
 
@@ -1280,8 +1279,11 @@ def is_large_image_pil(img, min_size=300):
     Returns:
         bool: True if both width and height are greater than min_size, False otherwise.
     """
-    if not min_size.isdigit():
+    # min_size komt als tekst uit het config-bestand, maar de standaardwaarde is een getal
+    try:
+        min_size = int(min_size)
+    except (TypeError, ValueError):
         return False
 
     width, height = img.size
-    return width > int(min_size) and height > int(min_size)
+    return width > min_size and height > min_size

@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from .config import PERSOONSVELDEN, VERWACHTE_VELDEN
+from .config import PER_PERSOON_VELDEN, PERSOONSVELDEN
 
 
 def herstel_tekst_encoding(tekst):
@@ -30,10 +30,9 @@ def herstel_tekst_encoding(tekst):
     )
 
 
-def maak_basis_resultaat():
-    """Maak een resultaat met alle verwachte velden."""
+def maak_basis_persoon_resultaat():
+    """Maak een leeg resultaat voor één overledene."""
     return {
-        "kandidaten": [],
         "gekozen_overledene": None,
         "voornaam": None,
         "achternaam": None,
@@ -41,8 +40,17 @@ def maak_basis_resultaat():
         "overlijdensdatum": None,
         "geboorteplaats": None,
         "overlijdensplaats": None,
-        "overleden": None,
         "bewijs_overlijden": None,
+        "onzekerheden": [],
+    }
+
+
+def maak_basis_resultaat():
+    """Maak een leeg documentresultaat (kan meerdere personen bevatten)."""
+    return {
+        "kandidaten": [],
+        "overledenen": [],
+        "overleden": None,
         "onzekerheden": [],
     }
 
@@ -67,16 +75,54 @@ def voeg_onzekerheid_toe(resultaat, tekst):
         resultaat["onzekerheden"].append(tekst)
 
 
-def normaliseer_resultaat(resultaat):
-    """Normaliseer de velden en datums van het AI-resultaat."""
-    if not isinstance(resultaat, dict):
-        resultaat = {}
+# Aanspreektitels die nooit deel van een naam zijn.
+# Let op: kaal "de" staat hier NIET, want het kan deel zijn van
+# een achternaam zoals "De Pretere".
+TITELS = {
+    "heer", "mevrouw", "mevr", "mw", "dhr", "jongeheer", "jonkheer",
+    "jonkvrouw", "jonkv", "juffrouw", "mejuffer", "weduwe",
+    "weduwnaar", "wijlen", "eerwaarde", "eerw", "abbe", "abbé",
+    "kap", "kapelaan", "jhr", "jkvr",
+}
+# Meewoordige titels: "de heer", "de mevrouw", "mevrouw de".
+MEERWOORDIGE_TITELS = {"de heer", "de mevrouw", "de juffrouw"}
 
-    genormaliseerd = maak_basis_resultaat()
 
-    for veld in VERWACHTE_VELDEN:
-        if veld in resultaat:
-            genormaliseerd[veld] = resultaat[veld]
+def _strip_titel(waarde):
+    """Haal voorloopse aanspreektitels uit een naam."""
+    if not isinstance(waarde, str) or not waarde.strip():
+        return waarde
+
+    titels = {t.casefold() for t in TITELS}
+    meerwoordig = {t.casefold() for t in MEERWOORDIGE_TITELS}
+
+    woorden = waarde.strip().split()
+    while woorden:
+        eerste = woorden[0].casefold().rstrip(".")
+        if len(woorden) > 1 and " ".join(
+            w.casefold().rstrip(".") for w in woorden[:2]
+        ) in meerwoordig:
+            woorden = woorden[2:]
+        elif eerste in titels:
+            woorden = woorden[1:]
+        else:
+            break
+
+    if not woorden:
+        return None
+    return " ".join(woorden)
+
+
+def normaliseer_persoon_resultaat(persoon):
+    """Normaliseer de velden en datums van één overledene."""
+    if not isinstance(persoon, dict):
+        persoon = {}
+
+    genormaliseerd = maak_basis_persoon_resultaat()
+
+    for veld in PER_PERSOON_VELDEN:
+        if veld in persoon:
+            genormaliseerd[veld] = persoon[veld]
 
     for veld in (
         "voornaam",
@@ -90,19 +136,12 @@ def normaliseer_resultaat(resultaat):
 
         if isinstance(waarde, str):
             waarde = herstel_tekst_encoding(waarde).strip()
+            if veld in ("voornaam", "achternaam", "gekozen_overledene"):
+                waarde = _strip_titel(waarde)
             genormaliseerd[veld] = waarde or None
         elif waarde is not None:
             # Het model gaf bv. een getal of lijst: niet bruikbaar.
             genormaliseerd[veld] = None
-
-    # Kandidaten: alleen een lijst van dicts met een naam bewaren.
-    kandidaten = genormaliseerd["kandidaten"]
-    if not isinstance(kandidaten, list):
-        kandidaten = []
-    genormaliseerd["kandidaten"] = [
-        item for item in kandidaten
-        if isinstance(item, dict) and item.get("naam")
-    ]
 
     for veld in ("geboortedatum", "overlijdensdatum"):
         waarde = genormaliseerd[veld]
@@ -124,30 +163,149 @@ def normaliseer_resultaat(resultaat):
         else:
             genormaliseerd[veld] = None
 
-    if not isinstance(genormaliseerd["onzekerheden"], list):
-        genormaliseerd["onzekerheden"] = []
+    genormaliseerd["onzekerheden"] = _schone_onzekerheden(
+        genormaliseerd["onzekerheden"]
+    )
 
-    if isinstance(genormaliseerd["overleden"], str):
-        waarde = genormaliseerd["overleden"].strip().lower()
+    # Zonder letterlijk bewijs van overlijden is de persoon niet
+    # betrouwbaar: markeer voor nazicht in plaats van stil te zwijgen.
+    if is_lege_waarde(genormaliseerd["bewijs_overlijden"]):
+        voeg_onzekerheid_toe(
+            genormaliseerd,
+            "Geen letterlijk bewijs van overlijden voor deze persoon "
+            "in het document gevonden.",
+        )
+
+    # Zonder volledige naam maar met voor- en achternaam: reconstrueer
+    # gekozen_overledene, zodat latere stappen (dedupe, prompts) hem kennen.
+    if is_lege_waarde(genormaliseerd["gekozen_overledene"]):
+        delen = [
+            genormaliseerd["voornaam"],
+            genormaliseerd["achternaam"],
+        ]
+        if all(delen):
+            genormaliseerd["gekozen_overledene"] = " ".join(delen)
+
+    return genormaliseerd
+
+
+def _schone_onzekerheden(waarde):
+    """Lijst van unieke strings, in volgorde."""
+    if not isinstance(waarde, list):
+        return []
+
+    return list(dict.fromkeys(str(item) for item in waarde if item))
+
+
+def _naam_sleutel(persoon):
+    """Zoeksleutel om dezelfde overledene twee keer te herkennen."""
+    naam = persoon.get("gekozen_overledene")
+
+    if not isinstance(naam, str) or not naam.strip():
+        naam = " ".join(
+            str(v)
+            for v in (persoon.get("voornaam"), persoon.get("achternaam"))
+            if v
+        )
+
+    if not isinstance(naam, str):
+        return ""
+
+    return " ".join(naam.casefold().split())
+
+
+def _dedupe_personen(personen):
+    """Voeg dubbele namen samen: de eerste niet-lege waarde wint."""
+    samengevoegd = {}
+    zonder_naam = []
+
+    for persoon in personen:
+        sleutel = _naam_sleutel(persoon)
+
+        if not sleutel:
+            zonder_naam.append(persoon)
+            continue
+
+        if sleutel not in samengevoegd:
+            samengevoegd[sleutel] = persoon
+            continue
+
+        bestaande = samengevoegd[sleutel]
+
+        for veld in PER_PERSOON_VELDEN:
+            if veld == "onzekerheden":
+                continue
+            if is_lege_waarde(bestaande.get(veld)) and not is_lege_waarde(
+                persoon.get(veld)
+            ):
+                bestaande[veld] = persoon[veld]
+
+        for onzekerheid in persoon.get("onzekerheden", []):
+            voeg_onzekerheid_toe(bestaande, onzekerheid)
+
+    return list(samengevoegd.values()) + zonder_naam
+
+
+def normaliseer_resultaat(resultaat):
+    """
+    Normaliseer een volledig AI-resultaat.
+
+    Het resultaat bevat "overledenen": één object per overleden
+    persoon. Uit oud éénpersoonsformaat (persoonsvelden op het
+    hoogste niveau) wordt automatisch één persoon gemaakt.
+    """
+    if not isinstance(resultaat, dict):
+        resultaat = {}
+
+    genormaliseerd = maak_basis_resultaat()
+
+    # Kandidaten: alleen een lijst van dicts met een naam bewaren.
+    kandidaten = resultaat.get("kandidaten")
+    if not isinstance(kandidaten, list):
+        kandidaten = []
+    genormaliseerd["kandidaten"] = [
+        item for item in kandidaten
+        if isinstance(item, dict) and item.get("naam")
+    ]
+
+    genormaliseerd["onzekerheden"] = _schone_onzekerheden(
+        resultaat.get("onzekerheden")
+    )
+
+    overleden = resultaat.get("overleden")
+
+    if isinstance(overleden, str):
+        waarde = overleden.strip().lower()
 
         if waarde in ("true", "ja", "yes"):
-            genormaliseerd["overleden"] = True
+            overleden = True
         elif waarde in ("false", "nee", "no"):
-            genormaliseerd["overleden"] = False
+            overleden = False
         else:
-            genormaliseerd["overleden"] = None
+            overleden = None
 
-    if not isinstance(genormaliseerd["overleden"], bool):
-        genormaliseerd["overleden"] = None
+    if not isinstance(overleden, bool):
+        overleden = None
 
-    # Verwijder dubbele onzekerheden.
-    genormaliseerd["onzekerheden"] = list(
-        dict.fromkeys(
-            str(item)
-            for item in genormaliseerd["onzekerheden"]
-            if item
+    genormaliseerd["overleden"] = overleden
+
+    personen_raw = resultaat.get("overledenen")
+
+    if not isinstance(personen_raw, list) or not personen_raw:
+        # Oud éénpersoonsformaat: velden stonden op het hoogste niveau.
+        heeft_persoon = any(
+            not is_lege_waarde(resultaat.get(veld))
+            for veld in ("gekozen_overledene", *PERSOONSVELDEN)
         )
-    )
+        personen_raw = [resultaat] if heeft_persoon else []
+
+    personen = [
+        normaliseer_persoon_resultaat(persoon)
+        for persoon in personen_raw
+        if isinstance(persoon, dict)
+    ]
+
+    genormaliseerd["overledenen"] = _dedupe_personen(personen)
 
     return genormaliseerd
 

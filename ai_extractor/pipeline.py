@@ -1,11 +1,13 @@
-"""Hoofdfunctie per PDF-pagina en opslag van resultaten."""
+"""Hoofdfuncties per PDF-document en opslag van resultaten."""
 
 import base64
 import json
 import logging
 from pathlib import Path
 
-from .config import MODEL, OUTPUT_DIR
+import pymupdf
+
+from .config import MAX_AI_BEELDEN, MODEL, NUM_PREDICT, OUTPUT_DIR
 from .herstel import (
     gok_ontbrekende_gegevens,
     herstel_ontbrekende_gegevens,
@@ -13,7 +15,9 @@ from .herstel import (
 )
 from .normalisatie import (
     controleer_ontbrekende_velden,
+    maak_basis_resultaat,
     normaliseer_resultaat,
+    voeg_onzekerheid_toe,
 )
 from .ocr import (
     herken_tekst_en_coordinaten,
@@ -27,47 +31,51 @@ from .prompts import maak_eerste_prompt
 logger = logging.getLogger(__name__)
 
 
-def analyseer_pagina(pdf_pagina):
-    """
-    Analyseer één PyMuPDF-pagina.
-
-    Deze functie behoudt de interface analyseer_pagina(pagina),
-    zodat ze vanuit main.py aangeroepen kan worden.
-
-    Het resultaat bevat 'controle_nodig' (bool) en 'gegokt_velden'
-    (lijst). main.py kan hiermee de PDF naar pdf_controle/ verplaatsen.
-    """
-    logger.info("Pagina-analyse gestart (model: %s).", MODEL)
-
-    # 1. PDF omzetten naar afbeelding.
+def _render_en_ocr_pagina(pdf_pagina, pagina_nummer):
+    """Render één pagina en OCR haar. Geeft (regels, base64-beeld) terug."""
     afbeelding_bytes = render_pdf_pagina(pdf_pagina)
 
-    # 2. OCR uitvoeren.
-    ocr_regels = herken_tekst_en_coordinaten(afbeelding_bytes)
+    regels = herken_tekst_en_coordinaten(afbeelding_bytes)
+
+    for regel in regels:
+        regel["pagina"] = pagina_nummer
+
+    crop_bytes = maak_tekst_crop(afbeelding_bytes, regels)
+
+    return regels, base64.b64encode(crop_bytes).decode("ascii")
+
+
+def _analyseer_kern(ocr_regels, afbeeldingen_base64):
+    """
+    Kern van de analyse: alle OCR-tekst en de pagina-afbeeldingen
+    gaan in ÉÉN AI-vraag; daarna krijgt elke overledene een eigen
+    herstel- en gokronde.
+    """
     ocr_tekst = maak_ocr_tekst(ocr_regels)
 
+    if len(afbeeldingen_base64) > MAX_AI_BEELDEN:
+        logger.warning(
+            "Document bevat %s afbeeldingen; alleen de eerste %s gaan "
+            "naar het model (de OCR-tekst van álle pagina's gaat altijd mee).",
+            len(afbeeldingen_base64),
+            MAX_AI_BEELDEN,
+        )
+        afbeeldingen_base64 = afbeeldingen_base64[:MAX_AI_BEELDEN]
+
     logger.info(
-        "RapidOCR herkende %s tekstregels.",
-        len(ocr_regels),
+        "Eerste AI-analyse: %s pagina-afbeelding(en) en %s tekens OCR-tekst.",
+        len(afbeeldingen_base64),
+        len(ocr_tekst),
     )
 
-    # 3. Crop maken, verkleinen en naar base64 omzetten.
-    crop_bytes = maak_tekst_crop(
-        afbeelding_bytes,
-        ocr_regels,
-    )
-
-    afbeelding_base64 = base64.b64encode(
-        crop_bytes
-    ).decode("ascii")
-
-    # 4. Eerste AI-analyse.
     eerste_prompt = maak_eerste_prompt(ocr_tekst)
 
     try:
         ai_resultaat = vraag_ollama(
             prompt=eerste_prompt,
-            afbeelding_base64=afbeelding_base64,
+            afbeelding_base64=afbeeldingen_base64,
+            # Een meerdelig antwoord wordt al snel langer dan één persoon.
+            num_predict=NUM_PREDICT * 3,
         )
     except Exception as fout:
         logger.exception("Eerste AI-analyse is mislukt.")
@@ -76,57 +84,162 @@ def analyseer_pagina(pdf_pagina):
         # extractie voorgesteld.
         raise RuntimeError(
             "De eerste AI-analyse is mislukt. "
-            "Er is geen betrouwbaar resultaat voor deze pagina."
+            "Er is geen betrouwbaar resultaat voor dit document."
         ) from fout
 
-    resultaat = normaliseer_resultaat(ai_resultaat)
+    document_resultaat = normaliseer_resultaat(ai_resultaat)
+    personen = document_resultaat["overledenen"]
 
-    # Als het model de naam wel koos maar niet splitste.
-    resultaat = splits_gekozen_naam(resultaat)
-
-    # 5. Tweede AI-analyse voor ontbrekende velden.
-    resultaat = herstel_ontbrekende_gegevens(
-        resultaat=resultaat,
-        ocr_tekst=ocr_tekst,
-        afbeelding_base64=afbeelding_base64,
-    )
-
-    # 6. Definitieve normalisatie.
-    resultaat = normaliseer_resultaat(resultaat)
-
-    # 6b. Gokronde: toch een beste inschatting voor lege velden.
-    # Dit moet NA normaliseer_resultaat, want die functie verwijdert
-    # onbekende sleutels zoals 'gegokt_velden' en 'controle_nodig'.
-    resultaat = gok_ontbrekende_gegevens(
-        resultaat,
-        ocr_tekst,
-        afbeelding_base64,
-    )
-
-    # 6c. Validatie.
-    ontbrekend = controleer_ontbrekende_velden(resultaat)
-
-    if ontbrekend:
-        logger.warning(
-            "Pagina-analyse onvolledig. Ontbrekend: %s",
-            ", ".join(ontbrekend),
+    if not personen:
+        voeg_onzekerheid_toe(
+            document_resultaat,
+            "Het model heeft in dit document geen overledene "
+            "kunnen herkennen.",
         )
-        resultaat["controle_nodig"] = True
-    else:
+        document_resultaat["controle_nodig"] = True
+
+    for index, persoon in enumerate(personen, start=1):
         logger.info(
-            "Alle verplichte persoonsvelden zijn ingevuld."
+            "Verwerking overledene %s/%s: %s",
+            index,
+            len(personen),
+            persoon.get("gekozen_overledene") or "(naam onbekend)",
         )
 
-    if resultaat.get("controle_nodig"):
-        logger.info("Deze PDF moet handmatig gecontroleerd worden.")
+        # Als het model de naam wel koos maar niet splitste.
+        splits_gekozen_naam(persoon)
 
-    # 7. OCR-bewijsmateriaal bewaren voor controle achteraf.
-    resultaat["rapidocr_tekst"] = ocr_tekst
-    resultaat["rapidocr_regels"] = ocr_regels
+        # Tweede AI-analyse voor de ontbrekende velden van deze persoon.
+        herstel_ontbrekende_gegevens(
+            resultaat=persoon,
+            ocr_tekst=ocr_tekst,
+            afbeelding_base64=afbeeldingen_base64,
+        )
+
+        # Gokronde: toch een beste inschatting voor lege velden.
+        # Dit moet na de normalisaties, want die functies verwijderen
+        # onbekende sleutels zoals 'gegokt_velden' en 'controle_nodig'.
+        gok_ontbrekende_gegevens(persoon, ocr_tekst, afbeeldingen_base64)
+
+        ontbrekend = controleer_ontbrekende_velden(persoon)
+
+        if ontbrekend:
+            logger.warning(
+                "Gegevens van %s onvolledig. Ontbrekend: %s",
+                persoon.get("gekozen_overledene") or "(naam onbekend)",
+                ", ".join(ontbrekend),
+            )
+            persoon["controle_nodig"] = True
+
+        # Zonder letterlijk bewijs van overlijden kan deze persoon
+        # een ter vermelding genoemde levende zijn: altijd nazicht.
+        if not persoon.get("bewijs_overlijden"):
+            logger.warning(
+                "Geen overlijdensbewijs voor %s: persoon gaat naar "
+                "nazicht.",
+                persoon.get("gekozen_overledene") or "(naam onbekend)",
+            )
+            persoon["controle_nodig"] = True
+
+    document_resultaat["rapidocr_tekst"] = ocr_tekst
+    document_resultaat["rapidocr_regels"] = ocr_regels
+
+    if any(persoon.get("controle_nodig") for persoon in personen):
+        logger.info("Eén of meer personen moeten handmatig gecontroleerd worden.")
+
+    logger.info("Analyse afgerond (%s overledene[n]).", len(personen))
+
+    return document_resultaat
+
+
+def analyseer_document(pdf_pad):
+    """
+    Analyseer een volledig PDF-document: álle pagina's worden
+    gerenderd en geOCRt en in één AI-analyse gestopt.
+
+    Het resultaat bevat 'overledenen': één entry per echte
+    overledene, met dezelfde velden als het oude pagina-resultaat
+    (inclusief 'controle_nodig' en 'gegokt_velden').
+    """
+    with pymupdf.open(pdf_pad) as document:
+        logger.info(
+            "Document-analyse gestart (model: %s, %s pagina('s)).",
+            MODEL,
+            len(document),
+        )
+
+        alle_regels = []
+        afbeeldingen_base64 = []
+
+        for index, pdf_pagina in enumerate(document, start=1):
+            try:
+                regels, afbeelding_base64 = _render_en_ocr_pagina(
+                    pdf_pagina,
+                    index,
+                )
+            except RuntimeError as fout:
+                logger.warning("Pagina %s overgeslagen: %s", index, fout)
+                continue
+
+            alle_regels.extend(regels)
+            afbeeldingen_base64.append(afbeelding_base64)
+
+    logger.info(
+        "RapidOCR herkende in totaal %s tekstregels.",
+        len(alle_regels),
+    )
+
+    return _analyseer_kern(alle_regels, afbeeldingen_base64)
+
+
+def analyseer_pagina(pdf_pagina):
+    """
+    Oude instap: één PyMuPDF-pagina analyseren en het resultaat van
+    de hoofdoverledene teruggeven als plat (oud-formaat) dict, voor
+    achterwaartse compatibiliteit.
+    """
+    logger.info("Pagina-analyse gestart (model: %s).", MODEL)
+
+    regels, afbeelding_base64 = _render_en_ocr_pagina(pdf_pagina, 1)
+
+    document_resultaat = _analyseer_kern(regels, [afbeelding_base64])
+
+    personen = document_resultaat.get("overledenen") or []
+
+    flat = maak_basis_resultaat()
+    flat["kandidaten"] = document_resultaat.get("kandidaten", [])
+    flat["overleden"] = document_resultaat.get("overleden")
+    flat["rapidocr_tekst"] = document_resultaat.get("rapidocr_tekst")
+    flat["rapidocr_regels"] = document_resultaat.get("rapidocr_regels")
+
+    onzekerheden = list(document_resultaat.get("onzekerheden", []))
+
+    if personen:
+        persoon = personen[0]
+        for veld in (
+            "gekozen_overledene",
+            "voornaam",
+            "achternaam",
+            "geboortedatum",
+            "overlijdensdatum",
+            "geboorteplaats",
+            "overlijdensplaats",
+            "bewijs_overlijden",
+        ):
+            flat[veld] = persoon.get(veld)
+        flat["gegokt_velden"] = persoon.get("gegokt_velden", [])
+        flat["controle_nodig"] = bool(persoon.get("controle_nodig"))
+        onzekerheden.extend(persoon.get("onzekerheden", []))
+    else:
+        flat["controle_nodig"] = True
+
+    flat["onzekerheden"] = list(
+        dict.fromkeys(str(item) for item in onzekerheden if item)
+    )
 
     logger.info("Pagina-analyse afgerond.")
 
-    return resultaat
+    return flat
 
 
 def sla_resultaten_op(resultaten, uitvoerbestand=None):

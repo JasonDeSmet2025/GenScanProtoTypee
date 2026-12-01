@@ -152,9 +152,26 @@ def maak_tekst_crop(afbeelding_bytes, ocr_regels):
 
 
 def maak_ocr_tekst(ocr_regels):
-    """Maak leesbare tekst uit de OCR-regels."""
-    return "\n".join(
-        regel["tekst"]
-        for regel in ocr_regels
-        if regel.get("tekst")
-    )
+    """
+    Maak leesbare tekst uit de OCR-regels.
+
+    Regels die een "pagina"-nummer dragen (meerpagina-documenten)
+    worden per pagina gegroepeerd met een duidelijke marker, zodat
+    het model weet welke tekst van welke pagina komt.
+    """
+    regels = [r for r in ocr_regels if r.get("tekst")]
+
+    if not any("pagina" in r for r in regels):
+        return "\n".join(r["tekst"] for r in regels)
+
+    delen = []
+    huidige_pagina = None
+
+    for regel in regels:
+        pagina = regel.get("pagina", 1)
+        if pagina != huidige_pagina:
+            delen.append(f"\n=== PAGINA {pagina} ===")
+            huidige_pagina = pagina
+        delen.append(regel["tekst"])
+
+    return "\n".join(delen).strip()
