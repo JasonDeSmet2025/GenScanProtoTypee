@@ -226,6 +226,10 @@ def apply_ai_result(obituary, result):
     _fill_text(obituary, "death_place", result.get("overlijdensplaats"), clean_city_names)
     _fill_date(obituary, "birth", result.get("geboortedatum"))
     _fill_date(obituary, "death", result.get("overlijdensdatum"))
+    for partner_number in range(1, 4):
+        for name_part in ("first_name", "last_name"):
+            attribute = f"partner{partner_number}_{name_part}"
+            _fill_text(obituary, attribute, result.get(attribute), _name_case)
 
     # De OCR-tekst: 'content' wordt getoond op de website, 'ocr_text' (woorden
     # met underscores) wordt gebruikt voor o.a. de notities (oud-strijder, ...).
@@ -285,7 +289,7 @@ def extract_info_with_ai(obituary):
 
     Return:
       result (dict): het AI-resultaat met 'overledenen' (lijst van dicts,
-        elk met o.a. 'controle_nodig' en 'gegokt_velden')
+        elk met onzekerheden en eventueel 'gegokt_velden')
 
     Raises:
       AIExtractionError: bij een technische fout (Ollama uit, onleesbaar bestand)

@@ -96,7 +96,7 @@ def _analyseer_kern(ocr_regels, afbeeldingen_base64):
             "Het model heeft in dit document geen overledene "
             "kunnen herkennen.",
         )
-        document_resultaat["controle_nodig"] = True
+        document_resultaat["controle_nodig"] = False
 
     for index, persoon in enumerate(personen, start=1):
         logger.info(
@@ -114,12 +114,18 @@ def _analyseer_kern(ocr_regels, afbeeldingen_base64):
             resultaat=persoon,
             ocr_tekst=ocr_tekst,
             afbeelding_base64=afbeeldingen_base64,
+            kandidaten=document_resultaat.get("kandidaten", []),
         )
 
         # Gokronde: toch een beste inschatting voor lege velden.
         # Dit moet na de normalisaties, want die functies verwijderen
         # onbekende sleutels zoals 'gegokt_velden' en 'controle_nodig'.
-        gok_ontbrekende_gegevens(persoon, ocr_tekst, afbeeldingen_base64)
+        gok_ontbrekende_gegevens(
+            persoon,
+            ocr_tekst,
+            afbeeldingen_base64,
+            document_resultaat.get("kandidaten", []),
+        )
 
         ontbrekend = controleer_ontbrekende_velden(persoon)
 
@@ -129,23 +135,17 @@ def _analyseer_kern(ocr_regels, afbeeldingen_base64):
                 persoon.get("gekozen_overledene") or "(naam onbekend)",
                 ", ".join(ontbrekend),
             )
-            persoon["controle_nodig"] = True
-
-        # Zonder letterlijk bewijs van overlijden kan deze persoon
-        # een ter vermelding genoemde levende zijn: altijd nazicht.
+        # Without literal proof this may be a living person mentioned
+        # in the document; keep the warning in logs, not in human review.
         if not persoon.get("bewijs_overlijden"):
             logger.warning(
-                "Geen overlijdensbewijs voor %s: persoon gaat naar "
-                "nazicht.",
+                "Geen overlijdensbewijs voor %s.",
                 persoon.get("gekozen_overledene") or "(naam onbekend)",
             )
-            persoon["controle_nodig"] = True
+        persoon["controle_nodig"] = False
 
     document_resultaat["rapidocr_tekst"] = ocr_tekst
     document_resultaat["rapidocr_regels"] = ocr_regels
-
-    if any(persoon.get("controle_nodig") for persoon in personen):
-        logger.info("Eén of meer personen moeten handmatig gecontroleerd worden.")
 
     logger.info("Analyse afgerond (%s overledene[n]).", len(personen))
 
@@ -231,7 +231,7 @@ def analyseer_pagina(pdf_pagina):
         flat["controle_nodig"] = bool(persoon.get("controle_nodig"))
         onzekerheden.extend(persoon.get("onzekerheden", []))
     else:
-        flat["controle_nodig"] = True
+        flat["controle_nodig"] = False
 
     flat["onzekerheden"] = list(
         dict.fromkeys(str(item) for item in onzekerheden if item)

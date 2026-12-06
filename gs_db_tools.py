@@ -943,6 +943,12 @@ def update_db_documents(obituary, db_session):
     db_document.gender = obituary.gender
     db_document.face = obituary.face
     db_document.note = obituary.note
+    db_document.partner1_first_name = obituary.partner1_first_name
+    db_document.partner1_last_name = obituary.partner1_last_name
+    db_document.partner2_first_name = obituary.partner2_first_name
+    db_document.partner2_last_name = obituary.partner2_last_name
+    db_document.partner3_first_name = obituary.partner3_first_name
+    db_document.partner3_last_name = obituary.partner3_last_name
     db_document.division_id = obituary.division_id
     db_document.division_slug = obituary.division_slug
     db_document.wp_post_removed = obituary.wp_post_removed

@@ -438,6 +438,18 @@ def upload_wp_post(session=None, site_url=None, obituary=None, max_retries=3):
             "type_overlijdensbericht": obituary.obituary_type.upper(),
             "voornaam": obituary.first_name,
             "familienaam": obituary.last_name,
+            "partner1": {
+                "voornaam": obituary.partner1_first_name,
+                "familienaam": obituary.partner1_last_name,
+            },
+            "partner2": {
+                "voornaam": obituary.partner2_first_name,
+                "familienaam": obituary.partner2_last_name,
+            },
+            "partner3": {
+                "voornaam": obituary.partner3_first_name,
+                "familienaam": obituary.partner3_last_name,
+            },
             "gender": obituary.gender,
             "geboorteplaats": obituary.birth_place,
             "geboortedatum": {

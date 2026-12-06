@@ -102,7 +102,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": "Partner_Achternaam",
@@ -110,7 +110,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": "Partner2_Echtg_Wed",
@@ -131,7 +131,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": "Partner2_Achternaam",
@@ -139,7 +139,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": "Partner3_Echtg_Wed",
@@ -160,7 +160,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": "Partner3_Achternaam",
@@ -168,7 +168,7 @@ V vriend(in)
         "note": "Kleine letters, maar elk woord beginnend met een hoofdletter",
         "color": "C00000",
         "font_color": "FFFFFF",
-        "hidden": True,
+        # "hidden": True,
     },
     {
         "header": " GDPR_Info ",

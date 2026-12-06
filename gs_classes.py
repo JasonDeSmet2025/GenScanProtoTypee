@@ -73,7 +73,14 @@ class Obituary:
     gender: str = None  # M, V, X, None
     face: bool = False
     note: str = ""
-    review: bool = False  # True => site asks manual check (acf 'nazicht')
+
+    # Partner attributes
+    partner1_first_name: str = ""
+    partner1_last_name: str = ""
+    partner2_first_name: str = ""
+    partner2_last_name: str = ""
+    partner3_first_name: str = ""
+    partner3_last_name: str = ""
 
     # Other info
     date: str = field(
@@ -211,6 +218,14 @@ class ObituaryPost:
     face: bool = field(init=False)
     note: str = field(init=False)
 
+    # Partner attributes
+    partner1_first_name: str = field(init=False)
+    partner1_last_name: str = field(init=False)
+    partner2_first_name: str = field(init=False)
+    partner2_last_name: str = field(init=False)
+    partner3_first_name: str = field(init=False)
+    partner3_last_name: str = field(init=False)
+
     # Other info
     # date: str = field(
     #     init=False, default_factory=lambda: datetime.now().strftime("%Y-%m-%d")
@@ -273,3 +288,11 @@ class ObituaryPost:
         self.gender = self.wp_post_data["acf"]["gender"]
         self.face = self.wp_post_data["acf"]["foto"]
         self.note = self.wp_post_data["acf"]["nota"]
+
+        # Partner attributes
+        self.partner1_first_name = self.wp_post_data["acf"]["partner1"]["voornaam"]
+        self.partner1_last_name = self.wp_post_data["acf"]["partner1"]["familienaam"]
+        self.partner2_first_name = self.wp_post_data["acf"]["partner2"]["voornaam"]
+        self.partner2_last_name = self.wp_post_data["acf"]["partner2"]["familienaam"]
+        self.partner3_first_name = self.wp_post_data["acf"]["partner3"]["voornaam"]
+        self.partner3_last_name = self.wp_post_data["acf"]["partner3"]["familienaam"]

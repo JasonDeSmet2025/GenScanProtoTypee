@@ -934,16 +934,8 @@ def process_uploads(web_session, db_session):
                 apply_ai_result(current, person_result)
                 save_ai_result(current, person_result)
 
-                # The site sends posts with 'nazicht' to the review folder;
-                # only set when the AI doubted this specific person.
-                current.review = bool(persoon.get("controle_nodig"))
-                if current.review:
-                    unsure = ", ".join(persoon.get("gegokt_velden") or [])
-                    print(
-                        "\033[33m   AI twijfelt, extra nakijken: "
-                        f"{unsure or 'ontbrekende gegevens'}\033[0m",
-                        flush=True,
-                    )
+                # 'nazicht' is a human workflow flag, not an AI confidence flag.
+                current.review = False
 
                 # Check if picture with face is included
                 has_face(current, ocr_image)

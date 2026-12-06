@@ -9,7 +9,7 @@ logbestand koppelt (zie gs_ai_tools.py).
 
 Instellingen kunnen overschreven worden met omgevingsvariabelen:
 
-    OLLAMA_MODEL              Ollama-model            (standaard qwen2.5vl:7b)
+    OLLAMA_MODEL              Ollama-model            (standaard qwen3-vl:8b-instruct)
     OLLAMA_URL                chat-endpoint van Ollama
     OLLAMA_NUM_CTX            contextgrootte          (standaard 8192)
     OLLAMA_NUM_PREDICT        maximale antwoordlengte (standaard 800)
@@ -36,7 +36,7 @@ def _env_int(naam, standaard):
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL") or "http://localhost:11434/api/chat"
 
-MODEL = os.environ.get("OLLAMA_MODEL") or "qwen2.5vl:7b"
+MODEL = os.environ.get("OLLAMA_MODEL") or "qwen3-vl:8b-instruct"
 
 # Context en maximale antwoordlengte. De afbeelding en OCR-tekst
 # kosten veel tokens; 4096 was te krap en kapte de prompt af.
@@ -91,6 +91,12 @@ VERWACHTE_VELDEN = [
     "overleden",
     "bewijs_overlijden",
     "onzekerheden",
+    "partner1_first_name",
+    "partner1_last_name",
+    "partner2_first_name",
+    "partner2_last_name",
+    "partner3_first_name",
+    "partner3_last_name",
 ]
 
 PERSOONSVELDEN = [
@@ -101,6 +107,24 @@ PERSOONSVELDEN = [
     "geboorteplaats",
     "overlijdensplaats",
 ]
+
+PARTNERVELDEN = [
+    "partner1_first_name",
+    "partner1_last_name",
+    "partner2_first_name",
+    "partner2_last_name",
+    "partner3_first_name",
+    "partner3_last_name",
+]
+
+HERSTELVELDEN = [
+    "gekozen_overledene",
+    *PERSOONSVELDEN,
+    "bewijs_overlijden",
+    *PARTNERVELDEN,
+]
+
+GOKVELDEN = [*PERSOONSVELDEN, *PARTNERVELDEN]
 
 # Velden van één persoon in de "overledenen"-lijst.
 PER_PERSOON_VELDEN = [
@@ -113,6 +137,7 @@ PER_PERSOON_VELDEN = [
     "overlijdensplaats",
     "bewijs_overlijden",
     "onzekerheden",
+    *PARTNERVELDEN,
 ]
 
 TUSSENVOEGSELS = {

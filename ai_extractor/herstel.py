@@ -3,7 +3,7 @@
 import logging
 import re
 
-from .config import PERSOONSVELDEN, TUSSENVOEGSELS
+from .config import GOKVELDEN, HERSTELVELDEN, TUSSENVOEGSELS
 from .normalisatie import (
     herstel_tekst_encoding,
     is_lege_waarde,
@@ -22,10 +22,100 @@ def _persoon_naam(resultaat):
         resultaat.get("achternaam"),
     ]
     return " ".join(d for d in delen if isinstance(d, str) and d.strip()) or None
+
+
+def _naam_sleutel(naam):
+    if not isinstance(naam, str):
+        return ()
+
+    titels = {"heer", "mevrouw", "mevr", "dhr", "jongeheer", "wijlen"}
+    woorden = re.findall(
+        r"[^\W\d_]+(?:[-'’][^\W\d_]+)*",
+        naam.casefold(),
+        flags=re.UNICODE,
+    )
+    return tuple(woord for woord in woorden if woord not in titels)
+
+
+def _is_kandidaat_overledene(resultaat, kandidaten):
+    doel = _naam_sleutel(_persoon_naam(resultaat))
+    if not doel or not isinstance(kandidaten, list):
+        return False
+
+    return any(
+        isinstance(kandidaat, dict)
+        and re.search(
+            r"\boverledene\b",
+            str(kandidaat.get("rol", "")).casefold(),
+        )
+        and _naam_sleutel(kandidaat.get("naam")) == doel
+        for kandidaat in kandidaten
+    )
+
+
+def _enige_overlijdensvermelding(ocr_tekst):
+    datum_patronen = re.compile(
+        r"\b(\d{1,2})\s+("
+        + "|".join(sorted(_MAANDEN, key=len, reverse=True))
+        + r")\s+(\d{4})\b",
+        re.IGNORECASE,
+    )
+    plaats_patronen = re.compile(
+        r"\bte\s+([A-Za-zÀ-ÖØ-öø-ÿ'’\-]+"
+        r"(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'’\-]+)*)\s+op\b",
+        re.IGNORECASE,
+    )
+    gebeurtenissen = []
+
+    for match in re.finditer(r"\b(?:overleden|overleed|stierf)\b", ocr_tekst, re.I):
+        fragment = ocr_tekst[match.start() : match.start() + 180]
+        datum_match = datum_patronen.search(fragment)
+        if not datum_match:
+            continue
+
+        dag, maand, jaar = datum_match.groups()
+        datum = f"{int(jaar):04d}-{_MAANDEN[maand.casefold()]:02d}-{int(dag):02d}"
+        plaats_match = plaats_patronen.search(fragment)
+        plaats = plaats_match.group(1).strip() if plaats_match else None
+        gebeurtenissen.append((datum, plaats))
+
+    datums = {datum for datum, _ in gebeurtenissen}
+    if len(datums) != 1:
+        return None
+
+    datum = next(iter(datums))
+    plaatsen = {
+        plaats
+        for gebeurtenis_datum, plaats in gebeurtenissen
+        if gebeurtenis_datum == datum and plaats
+    }
+    return datum, next(iter(plaatsen)) if len(plaatsen) == 1 else None
 from .ollama_client import vraag_ollama
 from .prompts import maak_gokprompt, maak_herstelprompt
 
 logger = logging.getLogger(__name__)
+
+_MAANDEN = {
+    naam: nummer
+    for nummer, namen in enumerate(
+        (
+            ("januari", "janvier"),
+            ("februari", "février"),
+            ("maart", "mars"),
+            ("april", "avril"),
+            ("mei", "mai"),
+            ("juni", "juin"),
+            ("juli", "juillet"),
+            ("augustus", "août", "aout"),
+            ("september", "septembre"),
+            ("oktober", "octobre"),
+            ("november", "novembre"),
+            ("december", "décembre", "decembre"),
+        ),
+        start=1,
+    )
+    for naam in namen
+}
 
 
 def splits_gekozen_naam(resultaat):
@@ -179,6 +269,7 @@ def herstel_ontbrekende_gegevens(
     resultaat,
     ocr_tekst,
     afbeelding_base64=None,
+    kandidaten=None,
 ):
     """
     Laat het model ontbrekende velden opnieuw onderzoeken.
@@ -188,7 +279,7 @@ def herstel_ontbrekende_gegevens(
     """
     ontbrekend = [
         veld
-        for veld in PERSOONSVELDEN
+        for veld in HERSTELVELDEN
         if is_lege_waarde(resultaat.get(veld))
     ]
 
@@ -203,33 +294,31 @@ def herstel_ontbrekende_gegevens(
         ", ".join(ontbrekend),
     )
 
-    prompt = maak_herstelprompt(resultaat, ocr_tekst, persoon_naam)
+    prompt = maak_herstelprompt(
+        resultaat,
+        ocr_tekst,
+        persoon_naam,
+        kandidaten,
+    )
 
     try:
-        herstel = vraag_ollama(
+        herstel_antwoord = vraag_ollama(
             prompt=prompt,
             afbeelding_base64=afbeelding_base64,
         )
 
-        herstel = normaliseer_persoon_resultaat(herstel)
+        herstel = normaliseer_persoon_resultaat(herstel_antwoord)
 
-        # De eerste analyse blijft behouden voor alle velden die
-        # al een waarde hadden. De tweede analyse vult alleen aan.
-        for veld in PERSOONSVELDEN:
-            if is_lege_waarde(resultaat.get(veld)):
+        for veld in HERSTELVELDEN:
+            if veld in herstel_antwoord:
                 nieuwe_waarde = herstel.get(veld)
-                if not is_lege_waarde(nieuwe_waarde):
+                if resultaat.get(veld) != nieuwe_waarde:
+                    logger.info(
+                        "Tweede AI-analyse wijzigde %s voor %s",
+                        veld,
+                        persoon_naam or "de overledene",
+                    )
                     resultaat[veld] = nieuwe_waarde
-
-        if is_lege_waarde(resultaat.get("gekozen_overledene")):
-            resultaat["gekozen_overledene"] = herstel.get(
-                "gekozen_overledene"
-            )
-
-        if is_lege_waarde(resultaat.get("bewijs_overlijden")):
-            bewijs = herstel.get("bewijs_overlijden")
-            if not is_lege_waarde(bewijs):
-                resultaat["bewijs_overlijden"] = bewijs
 
         for onzekerheid in herstel.get("onzekerheden", []):
             voeg_onzekerheid_toe(resultaat, onzekerheid)
@@ -253,21 +342,21 @@ def gok_ontbrekende_gegevens(
     resultaat,
     ocr_tekst,
     afbeelding_base64=None,
+    kandidaten=None,
 ):
     """
     Laatste ronde: vul nog lege persoonsvelden aan met de beste
     inschatting van het model, in plaats van ze leeg/onbekend te laten.
 
-    Gegokte velden worden bijgehouden in 'gegokt_velden' en de vlag
-    'controle_nodig' wordt gezet, zodat main.py de PDF naar
-    pdf_controle/ kan verplaatsen voor handmatige controle.
+    Gegokte velden en onzekerheden worden als AI-metadata bijgehouden.
+    De menselijke 'nazicht'-workflow wordt niet door AI aangepast.
     """
     resultaat["gegokt_velden"] = []
     resultaat["controle_nodig"] = False
 
     ontbrekend = [
         veld
-        for veld in PERSOONSVELDEN
+        for veld in GOKVELDEN
         if is_lege_waarde(resultaat.get(veld))
     ]
 
@@ -285,17 +374,20 @@ def gok_ontbrekende_gegevens(
     try:
         gok = vraag_ollama(
             prompt=maak_gokprompt(
-                resultaat, ocr_tekst, ontbrekend, persoon_naam
+                resultaat,
+                ocr_tekst,
+                ontbrekend,
+                persoon_naam,
+                kandidaten,
             ),
             afbeelding_base64=afbeelding_base64,
         )
         gok = normaliseer_persoon_resultaat(gok)
     except Exception:
         logger.exception("Gokronde is mislukt.")
-        resultaat["controle_nodig"] = True
         voeg_onzekerheid_toe(
             resultaat,
-            "De gokronde is mislukt; handmatige controle nodig.",
+            "De gokronde is mislukt; ontbrekende waarden zijn niet geschat.",
         )
         return resultaat
 
@@ -305,11 +397,27 @@ def gok_ontbrekende_gegevens(
             resultaat[veld] = waarde
             resultaat["gegokt_velden"].append(veld)
 
+    if _is_kandidaat_overledene(resultaat, kandidaten):
+        overlijdensinfo = _enige_overlijdensvermelding(ocr_tekst)
+        if overlijdensinfo:
+            datum, plaats = overlijdensinfo
+            for veld, waarde in (
+                ("overlijdensdatum", datum),
+                ("overlijdensplaats", plaats),
+            ):
+                if waarde and is_lege_waarde(resultaat.get(veld)):
+                    resultaat[veld] = waarde
+                    resultaat["gegokt_velden"].append(veld)
+                    voeg_onzekerheid_toe(
+                        resultaat,
+                        f"{veld} is als beste schatting overgenomen van de "
+                        "enige expliciete overlijdensvermelding op de kaart.",
+                    )
+
     if resultaat["gegokt_velden"]:
         voeg_onzekerheid_toe(
             resultaat,
-            "Beste inschatting van het model (niet zeker), "
-            "handmatig controleren: "
+            "Beste inschatting van het model (niet zeker): "
             + ", ".join(resultaat["gegokt_velden"]),
         )
 
@@ -318,11 +426,6 @@ def gok_ontbrekende_gegevens(
             ", ".join(resultaat["gegokt_velden"]),
         )
 
-    # Alles wat gegokt is of nog steeds leeg blijft, moet gecontroleerd
-    # worden.
-    resultaat["controle_nodig"] = bool(resultaat["gegokt_velden"]) or any(
-        is_lege_waarde(resultaat.get(veld))
-        for veld in PERSOONSVELDEN
-    )
+    resultaat["controle_nodig"] = False
 
     return resultaat

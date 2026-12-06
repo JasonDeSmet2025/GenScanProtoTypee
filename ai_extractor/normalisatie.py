@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from .config import PER_PERSOON_VELDEN, PERSOONSVELDEN
+from .config import PARTNERVELDEN, PER_PERSOON_VELDEN, PERSOONSVELDEN
 
 
 def herstel_tekst_encoding(tekst):
@@ -42,6 +42,7 @@ def maak_basis_persoon_resultaat():
         "overlijdensplaats": None,
         "bewijs_overlijden": None,
         "onzekerheden": [],
+        **dict.fromkeys(PARTNERVELDEN),
     }
 
 
@@ -131,12 +132,16 @@ def normaliseer_persoon_resultaat(persoon):
         "geboorteplaats",
         "overlijdensplaats",
         "bewijs_overlijden",
+        *PARTNERVELDEN,
     ):
         waarde = genormaliseerd[veld]
 
         if isinstance(waarde, str):
             waarde = herstel_tekst_encoding(waarde).strip()
-            if veld in ("voornaam", "achternaam", "gekozen_overledene"):
+            if (
+                veld in ("voornaam", "achternaam", "gekozen_overledene")
+                or veld.endswith(("_first_name", "_last_name"))
+            ):
                 waarde = _strip_titel(waarde)
             genormaliseerd[veld] = waarde or None
         elif waarde is not None:

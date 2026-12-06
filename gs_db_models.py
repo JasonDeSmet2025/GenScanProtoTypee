@@ -220,6 +220,14 @@ class Document(DocumentChanges):
     face: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(String, nullable=True, default="")
 
+    # Partner attributes
+    partner1_first_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+    partner1_last_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+    partner2_first_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+    partner2_last_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+    partner3_first_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+    partner3_last_name: Mapped[str] = mapped_column(String, nullable=True, default="")
+
     # Other info
     date: Mapped[str] = mapped_column(String, nullable=True, default="")
     obituary_id: Mapped[str] = mapped_column(String, nullable=True, default="")

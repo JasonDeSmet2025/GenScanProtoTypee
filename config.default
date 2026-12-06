@@ -90,12 +90,12 @@ working_folder = add_full_local_path_here
 [AI]
 # De AI-extractor leest naam, datums en plaatsen uit het document (RapidOCR +
 # een vision-model via Ollama). Ollama moet draaien en het model moet opgehaald
-# zijn: ollama pull qwen2.5vl:7b
+# zijn: ollama pull qwen3-vl:8b-instruct
 # Leeg laten of uitgecommentarieerd laten = standaardwaarde van ai_extractor.
 
-# Ollama-model, bijvoorbeeld qwen2.5vl:3b (sneller, minder nauwkeurig)
-# of qwen2.5vl:32b (nauwkeuriger, veel zwaarder)
-;model = qwen2.5vl:7b
+# Ollama-model, bijvoorbeeld qwen3-vl:8b-instruct (aanbevolen)
+# of qwen2.5vl:7b (ouder model)
+;model = qwen3-vl:8b-instruct
 
 # Adres van Ollama
 ;ollama_url = http://localhost:11434/api/chat

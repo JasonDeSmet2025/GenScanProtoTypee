@@ -393,6 +393,16 @@ def add_row_to_index(obituary):
         death_date,
         obituary.death_place,
         obituary.note,
+        "",
+        "",
+        obituary.partner1_first_name,
+        obituary.partner1_last_name,
+        "",
+        obituary.partner2_first_name,
+        obituary.partner2_last_name,
+        "",
+        obituary.partner3_first_name,
+        obituary.partner3_last_name,
     ]
     logger.debug("Index data created")
 

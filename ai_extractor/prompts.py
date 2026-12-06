@@ -2,7 +2,7 @@
 
 import json
 
-from .config import PERSOONSVELDEN
+from .config import HERSTELVELDEN, PARTNERVELDEN
 from .feestdagen import feestdagen_hint
 from .normalisatie import is_lege_waarde
 
@@ -14,6 +14,9 @@ Onderzoek de volledige afbeelding en de meegeleverde OCR-tekst.
 Begrijp de betekenis en context van de tekst. Je bent NIET beperkt
 tot bepaalde woorden, vaste zinsconstructies of vooraf bepaalde
 formuleringen.
+De OCR-tekst is per pagina en waar mogelijk per kolom geordend.
+Lees iedere kolom van boven naar beneden en koppel namen, relaties,
+geboortegegevens en overlijdenszinnen aan de juiste persoon.
 
 DOEL
 Bepaal de identiteit van ALLE overledenen in het document en
@@ -32,17 +35,24 @@ Stap 2. Neem in "overledenen" ENKEL personen op die het document
         "is ingeslapen", "werd uitgenodigd bij Hem", "wijlen",
         "overleden te", of een gebed voor hun ziel onder een kop
         zoals "Gedenk in uw gebeden de zielen van". Voor elke
-        persoon noteer je het letterlijke tekstfragment in
-        "bewijs_overlijden". Vind je geen letterlijk bewijs, dan
-        is de persoon GEEN overledene: vermeld hem alleen in
-        "kandidaten" met zijn rol. Twijfel je over WIE bij een
-        overlijdenszin of bij een reeks datums hoort, kies dan
-        niet blindelings een persoon: leg de twijfel in
-        "onzekerheden" van wie het wel zou zijn. Een echtgenoot,
-        ouder of kind dat louter ter vermelding staat ("weduwe
-        van", "oudste zoon van") is GEEN overledene, tenzij hij
-        of zij expliciet als overleden wordt genoemd ("wijlen").
-        Zet de centrale persoon vooraan.
+        persoon noteer je het letterlijke tekstfragment dat
+        AANTOONT DAT DEZE PERSOON ZELF overleden is in
+        "bewijs_overlijden". Koppel elke overlijdenszin en datum
+        aan de persoon die er grammaticaal en inhoudelijk bij hoort;
+        overlijdensbewijs voor één persoon geldt nooit automatisch
+        voor een partner, familielid of andere genoemde persoon.
+        De melding dat het document over een overledene gaat, een
+        naam naast een overlijdensdatum, of de vermelding van een
+        relatie is op zichzelf geen bewijs dat die genoemde persoon
+        zelf de overledene is. Een partner die als echtgenoot,
+        echtgenote, weduwe/weduwnaar, partner of levensgezel wordt
+        genoemd, is dus NIET automatisch een overledene. Neem die
+        partner alleen apart op in "overledenen" als de bron
+        ondubbelzinnig vermeldt dat ook die partner zelf overleden
+        is. Is niet duidelijk wie overleed, voeg de persoon dan NIET
+        toe aan "overledenen": vermeld de persoon bij "kandidaten"
+        en beschrijf de twijfel bij "onzekerheden". Zet de centrale
+        persoon vooraan.
 Stap 3. Bepaal pas daarna per overledene de voornaam, achternaam
         en de eigen geboorte- en overlijdensgegevens. Waar de
         tekst bij een persoon hoort, bepaal je aan de context
@@ -53,11 +63,28 @@ BELANGRIJKE REGELS
 1. Bepaal eerst wie daadwerkelijk de overledene is.
 2. Onderscheid de overledene van echtgenoten, ouders, kinderen,
    andere familieleden, drukkers en begrafenisondernemers.
+2a. Controleer voor ELKE persoon afzonderlijk wie het onderwerp
+    van de overlijdenszin is. Neem nooit een echtgenoot/partner
+    als overledene over omdat diens naam vlak bij die van de
+    overledene staat, omdat er meerdere personen op de pagina
+    staan, of omdat de documentbrede sleutel "overleden" true is.
+    Als het bewijs niet duidelijk aan die persoon is gekoppeld,
+    laat die persoon uit "overledenen" en leg de twijfel uit.
+2b. Namen na "weduwe van", "weduwnaar van", "echtgenoot van",
+    "echtgenote van" of een vergelijkbare relatievermelding zijn
+    partnergegevens. Zo'n vermelding alleen maakt de partner niet
+    tot overledene. Neem de partner alleen ook als overledene op
+    wanneer er afzonderlijk, ondubbelzinnig bewijs is dat die
+    partner zelf overleden is.
 3. Een naam in hoofdletters kan de naam van de overledene zijn.
    Gebruik de titel, grammaticale context en de rest van de tekst
    om dit te beoordelen.
 4. Bepaal geboorte- en overlijdensdatum op basis van hun betekenis
    in de volledige context.
+4a. Koppel iedere geboorte- of overlijdensdatum aan de persoon
+    over wie die zin gaat. Een datum na "echtgenoot van Y" of
+    "echtgenote van Y" kan bij Y horen; ken die datum niet
+    automatisch toe aan de overledene X.
 5. Herken ook historische, religieuze, indirecte of ongebruikelijke
    formuleringen voor een overlijden.
 6. Verwar een begrafenisdatum, gebedsdienst of herdenkingsdatum
@@ -107,7 +134,13 @@ VEREISTE JSON-STRUCTUUR (houd deze volgorde exact aan)
       "geboorteplaats": null,
       "overlijdensplaats": null,
       "bewijs_overlijden": null,
-      "onzekerheden": []
+      "onzekerheden": [],
+      "partner1_first_name": null,
+      "partner1_last_name": null,
+      "partner2_first_name": null,
+      "partner2_last_name": null,
+      "partner3_first_name": null,
+      "partner3_last_name": null
     }
   ],
   "overleden": null,
@@ -163,6 +196,22 @@ Veldbetekenissen:
   ontbrekende gegevens van die persoon.
 - onzekerheden (bovenniveau): documentbrede twijfels, bv. of er
   al dan niet een tweede overledene staat.
+- partner1_first_name/partner1_last_name tot en met
+  partner3_first_name/partner3_last_name: maximaal drie
+  verschillende echtgenoten/partners van DEZE overledene, met
+  voor- en achternaam in de juiste velden. Gebruik alleen partners
+  die in de bron aan deze persoon gekoppeld zijn. Vul een
+  beredeneerde partnerinschatting alleen in als de aanwijzingen
+  samen minstens ongeveer 70% zekerheid geven; laat het veld anders
+  null. Verzin geen namen. Laat onbekende delen null. Neem geen
+  ouder, kind of andere
+  verwant als partner op. Een partner kan ook een afzonderlijk
+  genoemde overledene zijn, maar alleen als die persoon zelf
+  afzonderlijk aan de overlijdenscriteria voldoet. Partnergegevens
+  zijn onafhankelijk van de lijst "overledenen": vul een genoemde
+  echtgenoot/partner dus ook in als die nog leeft. Bij "X echtgenoot
+  van Y" of "X weduwe van Y" is Y een partner van X; verwar Y niet
+  met X en kopieer geen overlijdensdatum tussen hen.
 
 De afbeelding en OCR-tekst kunnen aanvullende of tegenstrijdige
 informatie bevatten. Geef voorrang aan duidelijk leesbare
@@ -181,7 +230,12 @@ def maak_eerste_prompt(ocr_tekst):
     )
 
 
-def maak_herstelprompt(resultaat, ocr_tekst, persoon_naam=None):
+def maak_herstelprompt(
+    resultaat,
+    ocr_tekst,
+    persoon_naam=None,
+    kandidaten=None,
+):
     """
     Maak een tweede prompt voor ontbrekende gegevens.
 
@@ -191,16 +245,17 @@ def maak_herstelprompt(resultaat, ocr_tekst, persoon_naam=None):
     """
     ontbrekend = [
         veld
-        for veld in PERSOONSVELDEN
+        for veld in HERSTELVELDEN
         if is_lege_waarde(resultaat.get(veld))
     ]
 
-    # De rapidocr-velden horen niet in de prompt.
+    # Include the initial values so the model can explicitly correct them.
     zonder_ocr = {
         sleutel: waarde
         for sleutel, waarde in resultaat.items()
         if not sleutel.startswith("rapidocr")
     }
+    kandidaten = kandidaten if isinstance(kandidaten, list) else []
 
     wie = (
         f"over de overledene '{persoon_naam}'"
@@ -214,38 +269,57 @@ def maak_herstelprompt(resultaat, ocr_tekst, persoon_naam=None):
 
 DIT IS EEN TWEEDE, ONAFHANKELIJKE CONTROLE {wie.upper()}.
 
-De eerste analyse heeft niet alle gegevens van deze persoon
-kunnen bepalen. Onderzoek de bron opnieuw. Probeer de betekenis
-en context zelfstandig opnieuw te interpreteren. Doorloop
-opnieuw stap 1, 2 en 3.
+De eerste analyse kan gegevens aan de verkeerde persoon hebben
+gekoppeld. Onderzoek de bron opnieuw en controleer ALLE bestaande
+waarden, niet alleen de ontbrekende velden. Corrigeer een waarde
+of gebruik null als die niet bij {wie} hoort of niet door de bron
+wordt ondersteund. Koppel geboorte- en overlijdensgegevens
+afzonderlijk aan de juiste persoon.
 
-Het resultaat hieronder betreft uitsluitend DEZE persoon. Vul de
-ontbrekende velden alleen in met gegevens die volgens jou zeker
-bij deze persoon horen. Gebruik nooit gegevens van een andere
-overledene of familielid.
+Het resultaat hieronder betreft uitsluitend DEZE persoon. Gebruik
+nooit gegevens van een andere overledene of familielid.
 
 Velden die nog ontbreken:
 {json.dumps(ontbrekend, ensure_ascii=False)}
 
-Resultaat van de eerste analyse (één persoon):
+Resultaat van de eerste analyse (mogelijk onjuist):
 {json.dumps(zonder_ocr, ensure_ascii=False)}
+
+Genoemde personen en hun voorlopige relaties:
+{json.dumps(kandidaten, ensure_ascii=False)}
 
 Volledige OCR-tekst:
 {ocr_tekst}
 {feestdagen_hint(ocr_tekst)}
 Let vooral op de identiteit van {wie}. Namen van partners en
 familieleden zijn niet automatisch de naam van de overledene.
+Gebruik de relaties hierboven als aanwijzing voor de partner van
+{wie}, maar controleer ze altijd in de afbeelding en OCR-tekst.
+Een rol of relatie is op zichzelf geen overlijdensbewijs.
+Controleer ook de partnerrelaties van {wie}; vul de partnervelden
+in als een echtgenoot of partner expliciet wordt genoemd, ook als
+die persoon niet overleden is. Een partnerinschatting op basis van
+meerdere duidelijke aanwijzingen mag ook als die ongeveer 70%
+zeker is; gebruik null als de relatie minder zeker is.
 
 Geef uitsluitend éénpersoons-JSON terug zonder "overledenen":
-precies deze sleutels — gekozen_overledene, voornaam, achternaam,
+precies de sleutels gekozen_overledene, voornaam, achternaam,
 geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
-bewijs_overlijden, onzekerheden — met de waarden van {wie}.
-Vul een gegeven alleen in als de bron het ondersteunt.
+bewijs_overlijden, onzekerheden en {", ".join(PARTNERVELDEN)}.
+Geef voor elk veld de gecontroleerde waarde van {wie}; gebruik null
+als de bron die waarde niet voor deze persoon ondersteunt. Gebruik
+null voor partnergegevens als de bron geen partner noemt.
 """
     )
 
 
-def maak_gokprompt(resultaat, ocr_tekst, ontbrekend, persoon_naam=None):
+def maak_gokprompt(
+    resultaat,
+    ocr_tekst,
+    ontbrekend,
+    persoon_naam=None,
+    kandidaten=None,
+):
     """Maak de laatste prompt: beste inschatting voor lege velden van één persoon."""
     zonder_ocr = {
         sleutel: waarde
@@ -253,6 +327,7 @@ def maak_gokprompt(resultaat, ocr_tekst, ontbrekend, persoon_naam=None):
         if not sleutel.startswith("rapidocr")
         and sleutel not in ("gegokt_velden", "controle_nodig")
     }
+    kandidaten = kandidaten if isinstance(kandidaten, list) else []
 
     wie = (
         f"over de overledene '{persoon_naam}'"
@@ -264,16 +339,33 @@ def maak_gokprompt(resultaat, ocr_tekst, ontbrekend, persoon_naam=None):
         BASISPROMPT
         + f"""
 
-DIT IS DE LAATSTE RONDE: BESTE INSCHATTING {wie.upper()}.
+DIT IS DE LAATSTE RONDE: VERPLICHTE BESTE INSCHATTING
+{wie.upper()}.
 
-Regel 10 (nooit gegevens verzinnen) geldt NIET meer voor de
-onderstaande ontbrekende velden. Je hoeft er niet 100% zeker van
-te zijn. Geef voor elk ontbrekend veld je meest waarschijnlijke
-waarde op basis van de afbeelding, de OCR-tekst en de context.
-Gebruik null alleen als er echt niets in de bron naar wijst.
+Voor deze onderstaande velden gaat deze instructie vóór regel 10
+en alle eerdere waarschuwingen om null te gebruiken: vul ieder
+veld met de meest waarschijnlijke waarde. Laat een veld niet leeg
+alleen omdat de bron onvolledig of ambigu is. Maak een beredeneerde
+schatting op basis van de afbeelding, OCR, kandidaten en context.
+Als er meerdere personen zijn en maar één overlijdensdatum of
+-plaats op de kaart staat, gebruik die als beste schatting voor
+deze persoon wanneer geen betere waarde beschikbaar is. Zet elke
+onzekere schatting in "onzekerheden". Voor partnergegevens geldt:
+vul een beredeneerde schatting alleen in als de aanwijzingen samen
+minstens ongeveer 70% zekerheid geven; gebruik anders null.
+Voor deze gokronde mag je een datum of plaats van een andere
+persoon alleen als onzekere schatting overnemen wanneer {wie}
+zelf als overledene is aangemerkt en er geen eigen waarde staat.
+Vermeld dan expliciet dat de toewijzing onzeker is. Pas dit nooit
+toe op een partner, kind of familielid dat niet als overledene is
+geclassificeerd.
 Datums blijven in YYYY-MM-DD-formaat (bij een onbekende dag of
 maand: geef je beste schatting en beschrijf de twijfel in
 "onzekerheden").
+Vul ook partnervelden in wanneer een partner uit de bron of de
+voorlopige kandidaten blijkt. Houd partnergegevens gescheiden van
+de gegevens van de overledene. Bewijs van overlijden moet een
+letterlijk citaat blijven; verzin dat nooit.
 
 Ontbrekende velden:
 {json.dumps(ontbrekend, ensure_ascii=False)}
@@ -281,18 +373,24 @@ Ontbrekende velden:
 Resultaat tot nu toe (één persoon):
 {json.dumps(zonder_ocr, ensure_ascii=False)}
 
+Genoemde personen en hun voorlopige relaties:
+{json.dumps(kandidaten, ensure_ascii=False)}
+
 Volledige OCR-tekst:
 {ocr_tekst}
 {feestdagen_hint(ocr_tekst)}
 Het resultaat hieronder betreft uitsluitend {wie}. Vul nooit
-gegevens van een andere overledene of familielid in. Namen van
-partners en familieleden zijn niet automatisch de naam van de
-overledene.
+gegevens van een andere overledene of familielid als vaststaand
+feit in. De hierboven beschreven geschatte overdracht van datum of
+plaats is alleen toegestaan als onzekere gok en moet als zodanig
+worden gemarkeerd. Namen van partners en familieleden zijn niet
+automatisch de naam van de overledene.
 
 Geef uitsluitend éénpersoons-JSON terug zonder "overledenen":
 precies deze sleutels — gekozen_overledene, voornaam, achternaam,
 geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
-bewijs_overlijden, onzekerheden — met de (geschatte) waarden
-van {wie}.
+bewijs_overlijden, onzekerheden, {", ".join(PARTNERVELDEN)} — met
+de (geschatte) waarden van {wie}. Gebruik null voor bewijs als er
+geen letterlijk overlijdensbewijs in de bron staat.
 """
     )

@@ -66,7 +66,7 @@ Gebruik `python -m pip` (niet alleen `pip`): dat werkt ook als beveiligingssoftw
 Installeer Ollama, start het, en haal het model op:
 
 ```powershell
-ollama pull qwen2.5vl:7b
+ollama pull qwen3-vl:8b-instruct
 ollama list        # controleer dat het model er staat
 ```
 
@@ -141,7 +141,7 @@ document zo behandeld. Mappen die met `_` beginnen (bv. `_ignore`) worden overge
 
 | Optie | Standaard | Betekenis |
 |---|---|---|
-| `model` | `qwen2.5vl:7b` | Ollama-model. `qwen2.5vl:3b` is sneller, maar maakt meer fouten. `qwen2.5vl:32b` is nauwkeuriger en veel zwaarder. |
+| `model` | `qwen3-vl:8b-instruct` | Aanbevolen Ollama-visionmodel. `qwen2.5vl:7b` blijft als oudere optie beschikbaar. |
 | `ollama_url` | `http://localhost:11434/api/chat` | adres van Ollama |
 | `num_ctx` / `num_predict` | 8192 / 800 | context- en antwoordgrootte |
 | `max_image_side` | 1280 | langste zijde van de afbeelding voor het model. **Kleiner (bv. 768) = sneller.** |
@@ -180,7 +180,7 @@ periodiek opruimen.
 | Melding of probleem | Oorzaak en oplossing |
 |---|---|
 | `Ollama is niet bereikbaar` | Ollama draait niet. Start de Ollama-app of `ollama serve`. |
-| `Het model '...' staat niet in Ollama` | Draai `ollama pull qwen2.5vl:7b` of zet `model` in `[AI]` op iets uit `ollama list`. |
+| `Het model '...' staat niet in Ollama` | Draai `ollama pull qwen3-vl:8b-instruct` of zet `model` in `[AI]` op iets uit `ollama list`. |
 | `AI-extractor kan niet geladen worden` | Omgeving niet actief of installatie mislukt. Activeer `.venv` en draai `python -m pip install -r requirements.txt`. |
 | `DLL load failed ... Application Control policy` | Beveiligingssoftware blokkeert een bibliotheek. Gebruik een venv op een toegestane plek of vraag de beheerder. |
 | `Script is already running or lock file not cleared properly` | Er draait al een instantie, of de vorige stopte niet netjes. Controleer dat er niets draait en verwijder dan `gsw.lock`. |

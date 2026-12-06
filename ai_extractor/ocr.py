@@ -151,27 +151,79 @@ def maak_tekst_crop(afbeelding_bytes, ocr_regels):
     return jpeg.tobytes() if succes else afbeelding_bytes
 
 
+def _kolommen_leesvolgorde(regels):
+    """Scheid duidelijk gescande kolommen en lees elke kolom van bovenaf."""
+    vakken = []
+    for regel in regels:
+        coordinaten = regel.get("coordinaten")
+        if not coordinaten:
+            return [regels]
+
+        xs = [punt[0] for punt in coordinaten]
+        ys = [punt[1] for punt in coordinaten]
+        vakken.append((regel, min(xs), min(ys), max(xs), max(ys)))
+
+    if len(vakken) < 4:
+        return [regels]
+
+    paginabreedte = max(vak[3] for vak in vakken) - min(
+        vak[1] for vak in vakken
+    )
+    if paginabreedte <= 0:
+        return [regels]
+
+    op_midden_x = sorted(vakken, key=lambda vak: (vak[1] + vak[3]) / 2)
+    beste_splitsing = None
+
+    for index in range(2, len(op_midden_x) - 1):
+        links = op_midden_x[:index]
+        rechts = op_midden_x[index:]
+        lege_ruimte = min(vak[1] for vak in rechts) - max(
+            vak[3] for vak in links
+        )
+        if lege_ruimte > paginabreedte * 0.025 and (
+            beste_splitsing is None or lege_ruimte > beste_splitsing[0]
+        ):
+            beste_splitsing = (lege_ruimte, links, rechts)
+
+    if beste_splitsing is None:
+        return [regels]
+
+    return [
+        [vak[0] for vak in sorted(kolom, key=lambda vak: (vak[2], vak[1]))]
+        for kolom in beste_splitsing[1:]
+    ]
+
+
 def maak_ocr_tekst(ocr_regels):
     """
     Maak leesbare tekst uit de OCR-regels.
 
-    Regels die een "pagina"-nummer dragen (meerpagina-documenten)
-    worden per pagina gegroepeerd met een duidelijke marker, zodat
-    het model weet welke tekst van welke pagina komt.
+    Regels worden per pagina gegroepeerd. Duidelijk gescheiden
+    kolommen worden links-naar-rechts en per kolom van bovenaf gelezen.
     """
     regels = [r for r in ocr_regels if r.get("tekst")]
 
     if not any("pagina" in r for r in regels):
-        return "\n".join(r["tekst"] for r in regels)
+        kolommen = _kolommen_leesvolgorde(regels)
+        return "\n\n".join(
+            "\n".join(regel["tekst"] for regel in kolom)
+            for kolom in kolommen
+        )
 
     delen = []
-    huidige_pagina = None
+    pagina_regels = {}
 
     for regel in regels:
         pagina = regel.get("pagina", 1)
-        if pagina != huidige_pagina:
-            delen.append(f"\n=== PAGINA {pagina} ===")
-            huidige_pagina = pagina
-        delen.append(regel["tekst"])
+        pagina_regels.setdefault(pagina, []).append(regel)
 
-    return "\n".join(delen).strip()
+    for pagina, regels_op_pagina in pagina_regels.items():
+        delen.append(f"=== PAGINA {pagina} ===")
+        kolommen = _kolommen_leesvolgorde(regels_op_pagina)
+        delen.extend(
+            "\n".join(regel["tekst"] for regel in kolom)
+            for kolom in kolommen
+        )
+
+    return "\n\n".join(delen).strip()
