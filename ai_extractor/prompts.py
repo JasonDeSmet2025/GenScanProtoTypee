@@ -124,11 +124,13 @@ VEREISTE JSON-STRUCTUUR (houd deze volgorde exact aan)
       "reden": "korte reden voor deze rol"
     }
   ],
+  "documenttype": null,
   "overledenen": [
     {
       "gekozen_overledene": null,
       "voornaam": null,
       "achternaam": null,
+      "geslacht": null,
       "geboortedatum": null,
       "overlijdensdatum": null,
       "geboorteplaats": null,
@@ -149,6 +151,21 @@ VEREISTE JSON-STRUCTUUR (houd deze volgorde exact aan)
 
 Veldbetekenissen:
 - kandidaten: alle genoemde personen met hun rol (stap 1).
+- documenttype: het soort document, één van: "rouwbrief",
+  "bidprentje", "overlijdensbericht" of "krantenbericht".
+  Herkenning: "rouwbrief" is een kaart of brief die de familie
+  zelf aanstuurt om te rouwen of uitnodigt voor de dienst
+  (vaak "De familie ... nodigt u uit"). "bidprentje" is een klein
+  devoot prentje met een gebed, oftenie een religieuze afbeelding
+  en de naam van de overledene ("Bid God voor de ziel van").
+  "overlijdensbericht" is een gedrukt bericht dat het overlijden
+  meedeelt, buiten een krant. "krantenbericht" is een bericht dat
+  uit een krant of tijdschrift komt (krantkop, krantnaam, datum
+  van Verschijning, meerder berichten op één pagina, rubrieken).
+  Grijze zones: een uitnodiging voor een dienst is een rouwbrief;
+  een herdruk van een krantenpagina is een krantenbericht. Is het
+  type niet vast te stellen, gebruik dan "rouwbrief" en zet de
+  twijfel in "onzekerheden" van documentniveau.
 - overledenen: één object per echt overleden persoon (stap 2),
   centrale persoon vooraan. Gaat het document over één persoon,
   dan bevat deze lijst precies één object.
@@ -163,6 +180,11 @@ Veldbetekenissen:
   "Mevrouw".
 - achternaam: achternaam van de overledene, afgeleid uit
   gekozen_overledene.
+- geslacht: geslacht van DEZE overledene: "M" (man, heer, zoon,
+  weduwnaar, hij), "V" (vrouw, mevrouw, dochter, weduwe, zij) of
+  "X" (niet eenduidig te bepalen). Gebruik de aanspreekvorm,
+  titel, lidwoorden en relatiewoorden in de tekst als aanwijzing;
+  verzin niets op basis van alleen de voornaam.
 - Bij "Bid God voor de ziel van" volgt vaak de naam van de
   overledene.
 - Een naam na "weduwe van", "weduwnaar van" of "echtgenote van"
@@ -304,7 +326,7 @@ zeker is; gebruik null als de relatie minder zeker is.
 
 Geef uitsluitend éénpersoons-JSON terug zonder "overledenen":
 precies de sleutels gekozen_overledene, voornaam, achternaam,
-geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
+geslacht, geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
 bewijs_overlijden, onzekerheden en {", ".join(PARTNERVELDEN)}.
 Geef voor elk veld de gecontroleerde waarde van {wie}; gebruik null
 als de bron die waarde niet voor deze persoon ondersteunt. Gebruik
@@ -388,7 +410,7 @@ automatisch de naam van de overledene.
 
 Geef uitsluitend éénpersoons-JSON terug zonder "overledenen":
 precies deze sleutels — gekozen_overledene, voornaam, achternaam,
-geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
+geslacht, geboortedatum, overlijdensdatum, geboorteplaats, overlijdensplaats,
 bewijs_overlijden, onzekerheden, {", ".join(PARTNERVELDEN)} — met
 de (geschatte) waarden van {wie}. Gebruik null voor bewijs als er
 geen letterlijk overlijdensbewijs in de bron staat.

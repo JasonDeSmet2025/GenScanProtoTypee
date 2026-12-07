@@ -71,6 +71,8 @@ class Obituary:
 
     # Additional info
     gender: str = None  # M, V, X, None
+    ai_gender: str = None  # AI-detection (fallback when the name lookup fails)
+    gender_from_db: bool = False  # True when the FirstNames lookup provided gender
     face: bool = False
     note: str = ""
 

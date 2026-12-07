@@ -2,7 +2,13 @@
 
 from datetime import date
 
-from .config import PARTNERVELDEN, PER_PERSOON_VELDEN, PERSOONSVELDEN
+from .config import (
+    DOCUMENTTYPE_SYNONYMEN,
+    GESLACHT_SYNONYMEN,
+    PARTNERVELDEN,
+    PER_PERSOON_VELDEN,
+    PERSOONSVELDEN,
+)
 
 
 def herstel_tekst_encoding(tekst):
@@ -36,6 +42,7 @@ def maak_basis_persoon_resultaat():
         "gekozen_overledene": None,
         "voornaam": None,
         "achternaam": None,
+        "geslacht": None,
         "geboortedatum": None,
         "overlijdensdatum": None,
         "geboorteplaats": None,
@@ -50,6 +57,7 @@ def maak_basis_resultaat():
     """Maak een leeg documentresultaat (kan meerdere personen bevatten)."""
     return {
         "kandidaten": [],
+        "documenttype": None,
         "overledenen": [],
         "overleden": None,
         "onzekerheden": [],
@@ -114,6 +122,26 @@ def _strip_titel(waarde):
     return " ".join(woorden)
 
 
+def _normaliseer_geslacht(waarde):
+    """Normaliseer een geslachtsopgaaf naar 'M', 'V', 'X' of None."""
+    if not isinstance(waarde, str):
+        return None
+
+    sleutel = waarde.strip().casefold().rstrip(".")
+
+    return GESLACHT_SYNONYMEN.get(sleutel)
+
+
+def _normaliseer_documenttype(waarde):
+    """Normaliseer een documenttype-opgaaf naar een GSW-code of None."""
+    if not isinstance(waarde, str):
+        return None
+
+    sleutel = waarde.strip().casefold().replace(" ", "").replace("-", "")
+
+    return DOCUMENTTYPE_SYNONYMEN.get(sleutel)
+
+
 def normaliseer_persoon_resultaat(persoon):
     """Normaliseer de velden en datums van één overledene."""
     if not isinstance(persoon, dict):
@@ -167,6 +195,10 @@ def normaliseer_persoon_resultaat(persoon):
                 )
         else:
             genormaliseerd[veld] = None
+
+    genormaliseerd["geslacht"] = _normaliseer_geslacht(
+        genormaliseerd["geslacht"]
+    )
 
     genormaliseerd["onzekerheden"] = _schone_onzekerheden(
         genormaliseerd["onzekerheden"]
@@ -294,6 +326,10 @@ def normaliseer_resultaat(resultaat):
 
     genormaliseerd["overleden"] = overleden
 
+    # Documenttype: documentniveau, met terugval op een waarde die
+    # het model per persoon invulde of op het oude éénpersoonsformaat.
+    documenttype = _normaliseer_documenttype(resultaat.get("documenttype"))
+
     personen_raw = resultaat.get("overledenen")
 
     if not isinstance(personen_raw, list) or not personen_raw:
@@ -303,6 +339,17 @@ def normaliseer_resultaat(resultaat):
             for veld in ("gekozen_overledene", *PERSOONSVELDEN)
         )
         personen_raw = [resultaat] if heeft_persoon else []
+
+    if documenttype is None:
+        for persoon in personen_raw:
+            if isinstance(persoon, dict):
+                documenttype = _normaliseer_documenttype(
+                    persoon.get("documenttype")
+                )
+                if documenttype is not None:
+                    break
+
+    genormaliseerd["documenttype"] = documenttype
 
     personen = [
         normaliseer_persoon_resultaat(persoon)

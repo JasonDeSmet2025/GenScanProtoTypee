@@ -220,6 +220,22 @@ def apply_ai_result(obituary, result):
     Informatie die al uit de bestandsnaam kwam blijft voorrang houden, zoals
     in de oude werkwijze.
     """
+    # Documenttype: stond er een expliciet typekeyword in het pad (bp/ob/kb/ko),
+    # dan blijft dat winnen. Staat er niets in het pad (standaard 'rb'), dan
+    # neemt de AI-detectie het stokje over.
+    ai_type = result.get("documenttype")
+    if ai_type in ("rb", "bp", "ob", "kb", "ko") and obituary.obituary_type == "rb":
+        obituary.obituary_type = ai_type
+        logger.debug("%15s: %s (from AI)", "obituary_type", ai_type)
+
+    # Geslacht op basis van de Paginatext (aanspreekvormen, titels). De
+    # lookup op voornaam in de database gebeurt later en gaat daar boven;
+    # deze waarde is de opvolger wanneer de database het niet weet.
+    ai_gender = result.get("geslacht")
+    if ai_gender in ("M", "V", "X"):
+        obituary.ai_gender = ai_gender
+        logger.debug("%15s: %s (from AI)", "ai_gender", ai_gender)
+
     _fill_text(obituary, "first_name", result.get("voornaam"), _name_case)
     _fill_text(obituary, "last_name", result.get("achternaam"), _name_case)
     _fill_text(obituary, "birth_place", result.get("geboorteplaats"), clean_city_names)
@@ -349,6 +365,7 @@ def ai_result_for_person(document_result, person):
     """
     result = dict(person)
     result["kandidaten"] = document_result.get("kandidaten", [])
+    result["documenttype"] = document_result.get("documenttype")
     result["overleden"] = document_result.get("overleden")
     result["rapidocr_tekst"] = document_result.get("rapidocr_tekst", "")
     result["rapidocr_regels"] = document_result.get("rapidocr_regels", [])

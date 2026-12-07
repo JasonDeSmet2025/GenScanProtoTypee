@@ -81,6 +81,8 @@ def setup_logging(log_dir=None, level=logging.INFO):
 
 VERWACHTE_VELDEN = [
     "kandidaten",
+    "documenttype",
+    "geslacht",
     "gekozen_overledene",
     "voornaam",
     "achternaam",
@@ -108,6 +110,45 @@ PERSOONSVELDEN = [
     "overlijdensplaats",
 ]
 
+# Synoniemen voor het documenttype zoals het model dat mag invullen.
+# De codes komen overeen met obituary_type in de GSW-backend:
+# rb=rouwbrief, bp=bidprentje, ob=overlijdensbericht,
+# kb=krantenbericht, ko=krantenoverlijdensbericht.
+DOCUMENTTYPE_SYNONYMEN = {
+    "rouwbrief": "rb",
+    "rouwkaart": "rb",
+    "doodsbrief": "rb",
+    "bidprentje": "bp",
+    "doodsprentje": "bp",
+    "gebedprentje": "bp",
+    "prentje": "bp",
+    "overlijdensbericht": "ob",
+    "doodsbericht": "ob",
+    "rouwbericht": "ob",
+    "krantenbericht": "kb",
+    "krantenknipsel": "kb",
+    "krantenoverlijdensbericht": "ko",
+}
+
+# Synoniemen voor het geslacht van de overledene: M=mannelijk,
+# V=vrouwelijk, X=onbekend of niet eenduidig.
+GESLACHT_SYNONYMEN = {
+    "m": "M",
+    "man": "M",
+    "mannelijk": "M",
+    "male": "M",
+    "hij": "M",
+    "v": "V",
+    "vrouw": "V",
+    "vrouwelijk": "V",
+    "female": "V",
+    "zij": "V",
+    "x": "X",
+    "onbekend": "X",
+    "onzeker": "X",
+    "unknown": "X",
+}
+
 PARTNERVELDEN = [
     "partner1_first_name",
     "partner1_last_name",
@@ -120,17 +161,19 @@ PARTNERVELDEN = [
 HERSTELVELDEN = [
     "gekozen_overledene",
     *PERSOONSVELDEN,
+    "geslacht",
     "bewijs_overlijden",
     *PARTNERVELDEN,
 ]
 
-GOKVELDEN = [*PERSOONSVELDEN, *PARTNERVELDEN]
+GOKVELDEN = [*PERSOONSVELDEN, "geslacht", *PARTNERVELDEN]
 
 # Velden van één persoon in de "overledenen"-lijst.
 PER_PERSOON_VELDEN = [
     "gekozen_overledene",
     "voornaam",
     "achternaam",
+    "geslacht",
     "geboortedatum",
     "overlijdensdatum",
     "geboorteplaats",

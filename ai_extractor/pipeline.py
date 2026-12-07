@@ -3,18 +3,22 @@
 import base64
 import json
 import logging
+import re
 from pathlib import Path
 
 import pymupdf
 
 from .config import MAX_AI_BEELDEN, MODEL, NUM_PREDICT, OUTPUT_DIR
 from .herstel import (
+    _naam_sleutel,
     gok_ontbrekende_gegevens,
     herstel_ontbrekende_gegevens,
     splits_gekozen_naam,
 )
 from .normalisatie import (
+    herstel_tekst_encoding,
     controleer_ontbrekende_velden,
+    is_lege_waarde,
     maak_basis_resultaat,
     normaliseer_resultaat,
     voeg_onzekerheid_toe,
@@ -29,6 +33,255 @@ from .ollama_client import vraag_ollama
 from .prompts import maak_eerste_prompt
 
 logger = logging.getLogger(__name__)
+
+
+def _is_overledene_rol(rol):
+    """True als een kandidatenrol deze persoon als overleden aanduidt."""
+    tekst = re.sub(
+        r"^(de|het|een|wijlen(\s+de)?)\s+",
+        "",
+        str(rol or "").casefold().strip(),
+    )
+    return tekst.startswith(
+        (
+            "overledene",
+            "overleden",
+            "medeoverledene",
+            "medeoverleden",
+            "mede-overledene",
+            "mede-overleden",
+            "mede overledene",
+        )
+    )
+
+
+def _subreeks(klein, groot):
+    """True als woordreeks 'klein' aaneengesloten in 'groot' voorkomt."""
+    if not klein or len(klein) > len(groot):
+        return False
+    return any(
+        groot[start : start + len(klein)] == klein
+        for start in range(len(groot) - len(klein) + 1)
+    )
+
+
+def _persoon_sleutel(persoon):
+    """Naamwoordreeks van een persoon voor vergelijking met kandidaten."""
+    sleutel = _naam_sleutel(persoon.get("gekozen_overledene"))
+    if sleutel:
+        return sleutel
+    delen = " ".join(
+        str(persoon.get(veld))
+        for veld in ("voornaam", "achternaam")
+        if persoon.get(veld)
+    )
+    return _naam_sleutel(delen)
+
+
+def _filter_valselijk_overledenen(document_resultaat):
+    """
+    Verwijder personen uit 'overledenen' die de eerste analyse zelf
+    in 'kandidaten' als levend (echtgenoot, familie, ...) heeft
+    aangemerkt. De prompt verbiedt dit al, maar een lokaal model
+    volgt die regel niet consequent; dit is de hardmaking.
+    """
+    personen = document_resultaat.get("overledenen") or []
+    kandidaten = [
+        kandidaat
+        for kandidaat in (document_resultaat.get("kandidaten") or [])
+        if isinstance(kandidaat, dict) and kandidaat.get("naam")
+    ]
+    if not personen or not kandidaten:
+        return
+
+    behouden = []
+    verwijderd = []
+    for persoon in personen:
+        sleutel = _persoon_sleutel(persoon)
+        matches = [
+            kandidaat
+            for kandidaat in kandidaten
+            if _naam_sleutel(kandidaat.get("naam")) and sleutel
+            and (
+                _naam_sleutel(kandidaat.get("naam")) == sleutel
+                or _subreeks(sleutel, _naam_sleutel(kandidaat.get("naam")))
+                or _subreeks(_naam_sleutel(kandidaat.get("naam")), sleutel)
+            )
+        ]
+
+        if (
+            matches
+            and not any(
+                _is_overledene_rol(kandidaat.get("rol"))
+                for kandidaat in matches
+            )
+        ):
+            verwijderd.append((persoon, matches))
+            continue
+
+        behouden.append(persoon)
+
+    # Vangnet: zijn álle personen weggefilterd, interpreteer dat dan
+    # als onbetrouwbare kandidatenlijst en behoud het originele resultaat.
+    if not behouden and personen:
+        return
+
+    for persoon, matches in verwijderd:
+        rollen = ", ".join(
+            sorted(
+                {
+                    str(kandidaat.get("rol") or "onbekend").strip()
+                    for kandidaat in matches
+                }
+            )
+        )
+        naam = (
+            persoon.get("gekozen_overledene")
+            or persoon.get("voornaam")
+            or "(naam onbekend)"
+        )
+        logger.warning(
+            "%s staat in de kandidatenlijst als '%s' (geen overledene) "
+            "en wordt uit 'overledenen' verwijderd.",
+            naam,
+            rollen,
+        )
+        voeg_onzekerheid_toe(
+            document_resultaat,
+            f"{naam} werd in de eerste analyse als '{rollen}' "
+            "(geen overledene) aangemerkt en is daarom als overledene "
+            "verwijderd.",
+        )
+
+    document_resultaat["overledenen"] = behouden
+
+
+def _is_partner_rol(rol):
+    """True als een kandidatenrol op een echtgenoot/partner wijst."""
+    tekst = re.sub(
+        r"^(de|het|een|wijlen(\s+de)?)\s+",
+        "",
+        str(rol or "").casefold().strip(),
+    )
+    return tekst.startswith(
+        (
+            "echtgenoot",
+            "echtgenote",
+            "echtgoot",
+            "husband",
+            "wife",
+            "echtgenoot of echtgenote",
+            "weduwe",
+            "weduwnaar",
+            "partner",
+            "levensgezel",
+            "samenwonende",
+        )
+    )
+
+
+# Nederlandse tussenvoegsels die vóór de achternaam horen, bv. 'De' in
+# 'Anita De Smet' of 'van den' in 'Georgette van den Bossche'.
+# Nederlandse tussenvoegsels die vóór de achternaam horen, bv. 'De' in
+# 'Anita De Smet' of 'van den' in 'Georgette van den Bossche'.
+TUSSENVOEGSELS = {
+   "de", "den", "ter", "ten", "van", "der", "des", "dos", "du", "la",
+   "le", "el", "het", "vande", "vander", "vanden", "van", "ver", "op",
+   "in", "onder", "boven", "te", "toe", "aan", "bij", "met", "sen",
+   "bin", "al", "da", "di", "e", "st", "ste", "ter", "thor",
+}
+
+
+def _splits_volledige_naam(naam):
+    """Splits 'Georgette Ghevaert' in ('Georgette', 'Ghevaert')."""
+    tekst = herstel_tekst_encoding(str(naam or ""))
+    # Voorvoegsels zoals 'Mw.', 'De Heer' of 'Weduwe Jan' zijn geen deel
+    # van de naam; verwijder ze (ook zonder punt, bv. 'Mevrouw Anna').
+    woorden = tekst.split()
+    titels = {
+        "mevrouw", "mevr", "mw", "madame", "rouw", "ob",
+        "heer", "dhr", "deheer", "jongeheer", "jongmevrouw",
+        "wijlen", "wijlende", "weduwe", "weduwnaar", "echtgenote",
+        "echtgenoot", "gehuwd", "geboren", "geb", "naamloos",
+    }
+    while woorden and woorden[0].casefold().strip(".,").replace(" ", "") in titels:
+        woorden = woorden[1:]
+    if len(woorden) < 2:
+        return (woorden[0] if woorden else None), None
+    split_index = len(woorden) - 1
+    # Zet een tussenvoegsel vooraan de achternaam, bv. 'De' in 'De Vries'.
+    while (split_index > 1
+           and woorden[split_index - 1].casefold().strip(".,").replace(" ", "")
+           in TUSSENVOEGSELS):
+        split_index -= 1
+    return " ".join(woorden[:split_index]), " ".join(woorden[split_index:])
+
+
+def _backfill_partner_uit_kandidaten(document_resultaat):
+    """
+    Vul partner1 van elke overledene aan met de echtgenoot/partner uit
+    de eigen kandidatenlijst als het model die partner vergat in te
+    vullen. De prompt vraagt de partner al, maar een lokaal model
+    laat het veld soms leeg; dit is de hardmaking.
+    """
+    personen = document_resultaat.get("overledenen") or []
+    kandidaten = [
+        kandidaat
+        for kandidaat in (document_resultaat.get("kandidaten") or [])
+        if isinstance(kandidaat, dict)
+        and kandidaat.get("naam")
+        and _is_partner_rol(kandidaat.get("rol"))
+    ]
+    if not personen or not kandidaten:
+        return
+    if len(personen) > 1:
+        # Met meerdere overledenen is niet zeker bij wie een partner
+        # hoort; laten we het modelresultaat ongemoeid.
+        return
+
+    for persoon in personen:
+        if not all(
+            is_lege_waarde(persoon.get(veld))
+            for veld in (
+                "partner1_first_name",
+                "partner1_last_name",
+                "partner2_first_name",
+                "partner2_last_name",
+                "partner3_first_name",
+                "partner3_last_name",
+            )
+        ):
+            # Het model vulde al een partner in: niets aan raken.
+            continue
+
+        sleutel = _persoon_sleutel(persoon)
+        for kandidaat in kandidaten:
+            kandidaat_sleutel = _naam_sleutel(kandidaat.get("naam"))
+            if not kandidaat_sleutel:
+                continue
+            if (
+                sleutel
+                and kandidaat_sleutel == sleutel
+            ):
+                # Een partner met dezelfde naam is onlogisch; sla over.
+                continue
+
+            voornaam, achternaam = _splits_volledige_naam(
+                kandidaat.get("naam")
+            )
+            if not voornaam or not achternaam:
+                continue
+
+            persoon["partner1_first_name"] = voornaam
+            persoon["partner1_last_name"] = achternaam
+            logger.info(
+                "Partner1 van %s aangevuld met %s (rol '%s' uit de "
+                "kandidatenlijst).",
+                persoon.get("gekozen_overledene") or "(naam onbekend)",
+                kandidaat.get("naam"),
+                kandidaat.get("rol"),
+            )
+            break
 
 
 def _render_en_ocr_pagina(pdf_pagina, pagina_nummer):
@@ -88,6 +341,12 @@ def _analyseer_kern(ocr_regels, afbeeldingen_base64):
         ) from fout
 
     document_resultaat = normaliseer_resultaat(ai_resultaat)
+
+    # Extra beveiliging: een persoon die het model zelf bij de
+    # kandidaten als echtgenoot/familie (geen overledene) plaatste,
+    # kan niet tegelijk in 'overledenen' thuishoren.
+    _filter_valselijk_overledenen(document_resultaat)
+
     personen = document_resultaat["overledenen"]
 
     if not personen:
@@ -143,6 +402,13 @@ def _analyseer_kern(ocr_regels, afbeeldingen_base64):
                 persoon.get("gekozen_overledene") or "(naam onbekend)",
             )
         persoon["controle_nodig"] = False
+
+    # Als het model de partner vergat in te vullen (of een herstelronde
+    # hem wiste), maar de kandidatenlijst bevat wél een echtgenoot/
+    # partner, vul die dan hier deterministisch aan. Dit gebeurt na de
+    # herstel- en gokrondes zodat geen enkele AI-ronde de data kan
+    # overschrijven.
+    _backfill_partner_uit_kandidaten(document_resultaat)
 
     document_resultaat["rapidocr_tekst"] = ocr_tekst
     document_resultaat["rapidocr_regels"] = ocr_regels
@@ -208,6 +474,7 @@ def analyseer_pagina(pdf_pagina):
 
     flat = maak_basis_resultaat()
     flat["kandidaten"] = document_resultaat.get("kandidaten", [])
+    flat["documenttype"] = document_resultaat.get("documenttype")
     flat["overleden"] = document_resultaat.get("overleden")
     flat["rapidocr_tekst"] = document_resultaat.get("rapidocr_tekst")
     flat["rapidocr_regels"] = document_resultaat.get("rapidocr_regels")
@@ -220,6 +487,7 @@ def analyseer_pagina(pdf_pagina):
             "gekozen_overledene",
             "voornaam",
             "achternaam",
+            "geslacht",
             "geboortedatum",
             "overlijdensdatum",
             "geboorteplaats",

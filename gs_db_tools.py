@@ -149,10 +149,12 @@ def update_db_gender_from_obituary(obituary, db_session):
     """
 
     # Set record information for the first name only in a string of
-    # first names separated by white space
+    # first names separated by white space. An AI-detected fallback gender
+    # must not teach the FirstNames table anything new, so only a gender
+    # that came from the database itself is written back.
     db_record = FirstName(
         first_name=obituary.first_name.split()[0].strip().title(),
-        gender=obituary.gender,
+        gender=obituary.gender if getattr(obituary, "gender_from_db", True) else None,
     )
 
     # Add to database if not existing, otherwise update in database
@@ -175,8 +177,14 @@ def set_obituary_gender_by_name(obituary, db_session):
     """
     logger.debug("Start processing obituary gender")
 
+    # AI-detection of the gender (from the text of the document) is the
+    # fallback whenever the database lookup on the first name fails.
+    ai_gender = (obituary.ai_gender or "").upper() or None
+    obituary.gender_from_db = False
+
     if not (obituary.first_name or "").strip():
-        obituary.gender = None
+        obituary.gender = ai_gender
+        obituary.gender_from_db = False
         logger.debug("No first name provided, skipping gender lookup")
 
         return obituary
@@ -185,7 +193,8 @@ def set_obituary_gender_by_name(obituary, db_session):
     first_part = obituary.first_name.split()[0].split("-")[0].title()
 
     if not first_part:
-        obituary.gender = None
+        obituary.gender = ai_gender
+        obituary.gender_from_db = False
         logger.debug("Empty first part extracted, skipping gender lookup")
 
         return obituary
@@ -200,13 +209,16 @@ def set_obituary_gender_by_name(obituary, db_session):
 
         if db_person and db_person.gender in {"M", "V"}:
             obituary.gender = db_person.gender
+            obituary.gender_from_db = True
             logger.debug("Gender found: %s", obituary.gender)
         else:
-            obituary.gender = None
+            obituary.gender = ai_gender
+            obituary.gender_from_db = False
             logger.debug("No gender found in the database for: %s", first_part)
 
     except Exception as e:
-        obituary.gender = None
+        obituary.gender = ai_gender
+        obituary.gender_from_db = False
         logger.error("Error during gender lookup for %s: %s", first_part, str(e))
 
     return obituary
