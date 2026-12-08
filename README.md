@@ -2,14 +2,17 @@
 
 Deze tool verwerkt gescande doodsprentjes en overlijdensberichten (PDF of JPG):
 
-1. Ze **leest** het document: RapidOCR haalt de tekst eruit, een **lokaal vision-model via Ollama**
-   bepaalt wie de overledene is (en niet de echtgenoot, ouder of drukker) en vult naam,
-   geboorte- en overlijdensdatum en -plaats in.
-2. Ze **uploadt** het resultaat samen met een afbeelding naar de Wordpress-site, waar vrijwilligers
-   de gegevens nakijken (vier-ogenprincipe).
+1. Ze **leest** het document: RapidOCR haalt de tekst uit **alle pagina's**, een **lokaal
+   vision-model via Ollama** bepaalt wie er overleden zijn (en niet de echtgenoot, ouder of
+   drukker) en vult per overledene naam, geboorte- en overlijdensdatum en -plaats in.
+2. Ze **uploadt** het resultaat samen met een webafbeelding naar de Wordpress-site, waar
+   vrijwilligers de gegevens nakijken (vier-ogenprincipe). Staat er meer dan één overledene in
+   het document (bv. een gezamenlijk bidprentje), dan krijgt **elke overledene een eigen bericht**
+   met eigen afbeelding en gegevens.
 3. Ze **downloadt** de nagekeken gegevens en hernoemt het originele bestand.
 
 Alles van de AI-extractie draait lokaal: er wordt niets naar een externe AI-dienst gestuurd.
+Je documenten, scans en persoonsgegevens verlaten je computer dus niet.
 
 ## Wat is er veranderd t.o.v. de oude backend?
 
@@ -24,14 +27,23 @@ afdelingen en quota.
 
 Gevolgen:
 
-- **Tesseract is niet meer nodig.** `gs_ocr_tools.py` blijft bestaan maar wordt niet meer gebruikt.
+- **Tesseract is niet meer nodig.** `gs_ocr_tools.py` blijft bestaan maar wordt nergens meer
+  geïmporteerd (oude code). De AI-extractor gebruikt RapidOCR.
 - Informatie die al in de **bestandsnaam** staat (via het sjabloon van de afdeling) blijft voorrang
   houden. De AI vult alleen aan wat nog leeg is.
-- Er wordt **één pagina** geanalyseerd (standaard de eerste), zoals in genscan2. Oude backend
-  las alle pagina's samen. Staan de gegevens op de achterkant van een document met 2 pagina's,
-  stel dan `page_index = 1` in (zie Instellingen).
-- Als de AI twijfelt, gokt ze een beste inschatting (zie `gegokt_velden` in het JSON-bestand). Op de
-  website zie je dat verschil niet: de vrijwilligers controleren altijd, maar let hierop bij het nakijken.
+- De extractor leest **alle pagina's** van een document. De OCR-tekst van alle pagina's gaat in
+  **één AI-aanroep** mee; daarbovenop stuurt ze maximaal `max_images` pagina-afbeeldingen (zie
+  Instellingen). Een document met de gegevens op de achterkant is dus geen probleem; er is geen
+  `page_index`-instelling meer nodig.
+- Een document met **meerdere overledenen** wordt uit elkaar gehaald: per overledene een eigen
+  Wordpress-bericht, eigen webafbeelding en eigen JSON-resultaat.
+- Ontbreken gegevens na de eerste analyse, dan doet de AI een **gokronde**: een beste inschatting
+  op basis van de OCR-tekst. Die velden zie je terug als `gegokt_velden` in het JSON-bestand en in
+  de log. Op de website zie je dat verschil niet: vrijwilligers controleren altijd, maar let hierop
+  bij het nakijken.
+
+Wil je precies weten wat er in de AI-extractor gebeurt, stap voor stap? Zie
+[ai_extractor/README.md](ai_extractor/README.md).
 
 ## Vereisten
 
@@ -39,7 +51,7 @@ Gevolgen:
 |---|---|
 | **Python 3.13** | de backend is hierop vastgepind (`pyproject.toml`) |
 | **[Ollama](https://ollama.com)** | draait het AI-model |
-| **Poppler voor Windows** | de backend zet PDF-pagina's om naar afbeeldingen (`pdf2image`) |
+| **Poppler voor Windows** | alleen voor de webafbeeldingen van de backend (`pdf2image` in `gs_image_tools.py`); de AI-extractor zelf rendert PDF's met PyMuPDF en heeft Poppler níet nodig |
 | **GPU (sterk aanbevolen)** | op alleen CPU duurt één document met het 7B-model minuten |
 | ~6 GB schijfruimte, 8 GB RAM/VRAM | voor het model |
 | Internet bij installatie | voor pakketten en model |
@@ -106,8 +118,10 @@ python gsw.py
 ```
 
 Draait de app eenmalig of doorlopend? Dat bepaalt `[PROCESS] run_once` in `config`. Stoppen doe je met
-`Ctrl+C`. Per document zie je in de console `AI-analyse bezig...`; dat duurt even. Als de AI
-twijfelt, volgt een gele regel `AI twijfelt, extra nakijken: ...`.
+`Ctrl+C`. Per document zie je in de console `AI-analyse bezig...`; dat duurt even. Vindt de AI
+meerdere overledenen, dan verschijnt een blauwe regel per extra overledene. Twijfels of gokken van
+de AI verschijnen **niet** op de website of in de console: die staan in `logs\ai_extractor.log` en
+in het JSON-bestand in `ai_results\` (`gegokt_velden`, `onzekerheden`).
 
 Elke cyclus controleert de backend eerst of Ollama bereikbaar is en het model bestaat. Zo niet, dan
 krijg je een duidelijke melding, wordt het **uploaden** overgeslagen en blijven je documenten
@@ -145,9 +159,12 @@ document zo behandeld. Mappen die met `_` beginnen (bv. `_ignore`) worden overge
 | `ollama_url` | `http://localhost:11434/api/chat` | adres van Ollama |
 | `num_ctx` / `num_predict` | 8192 / 800 | context- en antwoordgrootte |
 | `max_image_side` | 1280 | langste zijde van de afbeelding voor het model. **Kleiner (bv. 768) = sneller.** |
-| `page_index` | 0 | welke pagina van de PDF (0 = eerste) |
+| `max_images` | 4 | maximum aantal pagina-afbeeldingen dat naar het model gaat. De OCR-tekst van álle pagina's wordt altijd meegegeven, dus een hoger getal is vooral trager, niet vollediger. |
 | `save_results` | true | bewaar per document het volledige AI-resultaat als JSON |
 | `results_folder` | `ai_results` | map daarvoor, in de werkmap |
+
+Er is **geen** `page_index`-instelling: de extractor beslist zelf welke pagina-afbeeldingen het
+ bruikbaarest zijn (op basis van de OCR-resultaten).
 
 Wil je de instructies voor het model aanpassen? Dat doe je in `ai_extractor/prompts.py`.
 
@@ -160,7 +177,7 @@ In de **werkmap** (`working_folder`):
 | `divisions\` | invoer: de te verwerken documenten per afdeling |
 | `uploads\` | tijdelijke webafbeeldingen |
 | `logs\` | `gsw.log` (backend) en `ai_extractor.log` (AI, per pagina en per AI-ronde) |
-| `ai_results\` | JSON per document: kandidaten, gekozen overledene, bewijs, onzekerheden, `gegokt_velden`, OCR-tekst |
+| `ai_results\` | JSON per overledene: kandidaten, gekozen overledene, bewijs, onzekerheden, `gegokt_velden`, OCR-tekst |
 | `failed\`, `debug\` | zoals voorheen |
 
 De JSON-bestanden en logs bevatten de volledige OCR-tekst van de scans, dus persoonsgegevens.
@@ -195,7 +212,7 @@ periodiek opruimen.
 gsw.py                    startpunt van de backend
 gs_processor.py           upload-/downloadproces (hier wordt de AI aangeroepen)
 gs_ai_tools.py            koppeling tussen backend en AI-extractor (NIEUW)
-ai_extractor/             AI-extractor uit genscan2
+ai_extractor/             AI-extractor uit genscan2 (uitleg: ai_extractor/README.md)
   config.py               instellingen (geen neveneffecten bij import)
   prompts.py              alle instructies voor het model
   feestdagen.py           PLAATSHOUDER, zie hierboven
@@ -211,7 +228,6 @@ config / config.default   lokale instellingen / voorbeeld
 .env.example              voorbeeld voor Wordpress-inlogvariabelen
 .env                      lokale Wordpress-gegevens (niet delen)
 gsw.db                    lokale database
-GSW\Gebruikershandleiding.pdf
 ```
 
 ## Frontend
